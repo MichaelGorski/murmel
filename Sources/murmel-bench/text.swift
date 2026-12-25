@@ -3,6 +3,7 @@ import MurmelCore
 
 private struct Case: Decodable {
     let id: String
+    let words: [String]?
     let `in`: String
     /// Each entry must appear in the result; `|` separates accepted spellings.
     let must: [String]
@@ -21,7 +22,7 @@ func benchText(_ file: URL) async throws {
     var times: [Duration] = []
     for test in cases {
         let start = clock.now
-        let text = await Cleanup.run(test.in, on: engine)
+        let text = await Cleanup.run(test.in, words: test.words ?? [], on: engine)
         times.append(clock.now - start)
         let missing = test.must.filter { !$0.split(separator: "|").contains { text.contains($0) } }
         let left = test.not.filter { text.localizedCaseInsensitiveContains($0) }

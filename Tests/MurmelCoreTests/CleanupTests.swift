@@ -23,3 +23,12 @@ func keepsCleanedText(raw: String, answer: String) {
 func fallsBackToTheRawText(raw: String, answer: String) {
     #expect(Cleanup.checked(answer, against: raw) == raw)
 }
+
+@Test func splitsLongTextAtSentenceEnds() {
+    #expect(Cleanup.parts(of: "Eins zwei. Drei vier! Fünf sechs?", limit: 4) == ["Eins zwei. Drei vier!", "Fünf sechs?"])
+    #expect(Cleanup.parts(of: "").isEmpty)
+}
+
+@Test func ownSpellingsAreNotForeignWords() {
+    #expect(Cleanup.checked("Zorvia Kubernetes", against: "sorvia kubernetis", words: ["Zorvia", "Kubernetes"]) == "Zorvia Kubernetes")
+}

@@ -29,7 +29,7 @@ Empty cells were not looked up. Cohere Transcribe 2.0 is the best open model in 
 
 Qwen translated one mixed sentence into German and refused one harmless dictation.
 
-Inside Murmel (`murmel-bench text Tests/Fixtures/cleanup-cases.json`) Text Edit 2B gives the same answers: 13/14, median 0.22 s, slowest 0.5 to 0.6 s. Loading takes 0.3 to 1 s, the very first start 9 s. Peak memory footprint 440 MB, plus the 1.3 GB model file, which macOS can drop and read again.
+Inside Murmel (`murmel-bench text Tests/Fixtures/cleanup-cases.json`), with the exact request the model was trained on and two more cases for the own dictionary, Text Edit 2B passes 15/16, median 0.25 s, slowest 0.6 s. Loading takes 0.3 to 1 s, the very first start 9 s. Peak memory footprint 440 MB, plus the 1.3 GB model file, which macOS can drop and read again.
 
 ## Murmel's speech engine on this Mac (M3 Max)
 
