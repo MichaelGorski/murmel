@@ -45,6 +45,7 @@ import Testing
 
 @MainActor @Test func permissionsFitTheWindow() async throws {
     try await snapshot("permissions", PermissionsView())
+    try await snapshot("settings", GeneralSettings().frame(width: 520).fixedSize(horizontal: false, vertical: true))
 }
 
 /// A finished German meeting in a folder of its own.

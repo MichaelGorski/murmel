@@ -7,7 +7,7 @@ Private dictation and meeting notes for this Mac, in German and English. Everyth
 - Hold the **right Option key**, speak, release. The cleaned text appears at the cursor.
 - Tap the key once to speak hands-free, tap again to finish. It also ends after a minute of silence.
 - **Esc** cancels.
-- Names and terms go into the dictionary (menu bar icon > Edit Dictionary…), one per line.
+- Names and terms go into the dictionary (Settings > Edit Dictionary…), one per line.
 - If you switch to another app before the text is ready, it is only copied. Press ⌘V where you want it.
 
 Right Option still types `@`, `€` and brackets on the German keyboard: another key within the first second cancels the dictation.
@@ -20,6 +20,12 @@ Right Option still types `@`, `€` and brackets on the German keyboard: another
 - Afterwards Murmel writes the final transcript, tells the voices apart and summarises decisions, tasks and open questions. Every point links to its place in the conversation. Orange hints mark numbers and dates that nobody said there.
 - A name with a question mark is a guess. Click it to confirm or change it; Murmel then recognises the voice next time.
 
+## Find and sort
+
+- **Home** shows everything by day. **Search** covers dictations, notes, summaries and conversations.
+- **Projects:** drag meetings and dictations onto a project in the sidebar, or drop screenshots, sound files and other documents from the Finder or a web page. Dropping on New Project makes one. An entry is in one project at most.
+- **Copy:** the button at the top copies the whole text. The pointer over a paragraph or a heading shows a button for just that part. Entries can also be dragged into another app as text.
+
 ## Files
 
 Everything is in `~/Documents/Murmel` as plain files:
@@ -29,10 +35,11 @@ Everything is in `~/Documents/Murmel` as plain files:
 | `dictations.jsonl` | every dictation, as heard and as inserted |
 | `dictionary.txt` | your spellings |
 | `Meetings/<date> <title>/` | notes, transcript, every version of the summary, `audio.m4a` |
+| `Projects/<name>/` | the files of a project; `project.json` lists its entries |
 | `voices.json` | voice prints of the people you named |
 | `Rescued/` | recordings that could not be transcribed |
 
-The menu switches the sound of meetings off (Keep the Sound of Meetings).
+The settings switch the sound of meetings off (Keep the sound).
 
 ## Build
 

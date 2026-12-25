@@ -1,6 +1,5 @@
 import AppKit
 import MurmelCore
-import ServiceManagement
 import SwiftUI
 import os
 
@@ -92,6 +91,7 @@ struct MurmelApp: App {
         }
         .defaultSize(width: 1080, height: 700)
         .defaultLaunchBehavior(.suppressed)
+        Settings { SettingsView() }
         Window("Permissions", id: "permissions") { PermissionsView() }
             .windowResizability(.contentSize)
             .defaultLaunchBehavior(Permission.missing.isEmpty ? .suppressed : .presented)
@@ -109,6 +109,7 @@ struct MurmelApp: App {
             other.activate()
             return NSApp.terminate(nil)
         }
+        NSApp.appearance = Preferences.look.appearance
         if !Permission.missing.isEmpty { NSApp.activate() }
         Task { await model.start() }
     }
@@ -152,9 +153,7 @@ private struct MenuLabel: View {
 struct MenuContent: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var offersNotes = Preferences.offersNotes
-    @State private var keepsSound = Preferences.keepsSound
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         switch model.status {
@@ -183,19 +182,11 @@ struct MenuContent: View {
             }
             Divider()
         }
-        Button("Edit Dictionary…") {
-            let list = WordList()
-            try? list.createIfMissing()
-            NSWorkspace.shared.open(list.file)
+        Button("Settings…") {
+            openSettings()
+            NSApp.activate()
         }
-        Button("Permissions…") { show("permissions") }
-        Toggle("Offer Notes When a Call Starts", isOn: $offersNotes).onChange(of: offersNotes) { Preferences.offersNotes = $1 }
-        Toggle("Keep the Sound of Meetings", isOn: $keepsSound).onChange(of: keepsSound) { Preferences.keepsSound = $1 }
-        Toggle("Open at Login", isOn: $opensAtLogin)
-            .onChange(of: opensAtLogin) { _, wanted in
-                try? wanted ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                opensAtLogin = SMAppService.mainApp.status == .enabled
-            }
+        .keyboardShortcut(",")
         Divider()
         Button("Quit Murmel") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

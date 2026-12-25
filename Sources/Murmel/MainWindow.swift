@@ -125,7 +125,14 @@ private struct Sidebar: View {
                     } isTargeted: { isNewTargeted = $0 }
             }
         }
-        .safeAreaInset(edge: .bottom) { StatusLine(model: model) }
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                StatusLine(model: model)
+                SettingsLink { Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings")
+            }
+            .padding(.horizontal, 18).padding(.vertical, 10)
+        }
     }
 }
 
@@ -144,7 +151,6 @@ private struct StatusLine: View {
         }
         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, 10)
     }
 }
 

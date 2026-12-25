@@ -310,17 +310,6 @@ import os
     }
 }
 
-@MainActor enum Preferences {
-    static var keepsSound: Bool {
-        get { UserDefaults.standard.object(forKey: "keepsSound") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "keepsSound") }
-    }
-    static var offersNotes: Bool {
-        get { UserDefaults.standard.object(forKey: "offersNotes") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "offersNotes") }
-    }
-}
-
 enum AppNames {
     /// Some calls run in a helper of the system.
     private static let helpers = ["com.apple.WebKit": "Safari", "com.apple.avconferenced": "FaceTime"]
