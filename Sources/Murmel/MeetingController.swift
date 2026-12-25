@@ -10,10 +10,12 @@ import os
         let meeting: Meeting
         let info: MeetingInfo
         let searchText: String
+        /// The first lines of the summary.
+        let overview: String?
         var id: URL { meeting.folder }
 
         nonisolated static func load(_ meeting: Meeting) -> Entry? {
-            meeting.info.map { Entry(meeting: meeting, info: $0, searchText: meeting.searchText) }
+            meeting.info.map { Entry(meeting: meeting, info: $0, searchText: meeting.searchText, overview: meeting.summary?.overview) }
         }
     }
 
@@ -42,6 +44,7 @@ import os
     var callApp: String?
     /// Called when a part of a running recording is lost, because the window is usually hidden behind the call.
     @ObservationIgnored var onLoss: (String) -> Void = { _ in }
+    @ObservationIgnored var onTrash: (Meeting) -> Void = { _ in }
 
     @ObservationIgnored private let engines: Engines
     @ObservationIgnored private let library: URL
@@ -94,6 +97,7 @@ import os
             Task { @MainActor in
                 if let error { self.problems[meeting.folder] = error.localizedDescription }
                 if self.selection == meeting.folder, error == nil { self.selection = nil }
+                if error == nil { self.onTrash(meeting) }
                 self.changed(meeting)
             }
         }

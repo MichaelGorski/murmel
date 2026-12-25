@@ -18,14 +18,39 @@ import os
     /// Counts up to ask for the main window; only a SwiftUI view can open it.
     private(set) var windowRequests = 0
 
+    var page: Page? = .home
+    var search = ""
+    /// A project that was just made and still has to get its name.
+    var namesProject: Project.ID?
+
     let engines: Engines
     let meetings: MeetingController
+    let projects: Projects
     private var dictation: DictationController?
     private var calls: CallWatcher?
 
-    init(library: URL = Meeting.library) {
+    init(library: URL = Folders.library, dictations: [Dictation] = []) {
         engines = Engines()
-        meetings = MeetingController(engines: engines, library: library)
+        meetings = MeetingController(engines: engines, library: library.appending(path: "Meetings", directoryHint: .isDirectory))
+        projects = Projects(library: library)
+        self.dictations = dictations
+        meetings.onTrash = { [projects] in projects.move([.meeting($0.folder.lastPathComponent)], to: nil) }
+    }
+
+    /// Everything in the library.
+    var entries: [LibraryEntry] { meetings.entries.map(LibraryEntry.meeting) + dictations.map(LibraryEntry.dictation) }
+
+    func show(_ page: Page) {
+        search = ""
+        meetings.selection = nil
+        self.page = page
+    }
+
+    func createProject(with dropped: [Dropped] = []) {
+        guard let project = projects.create() else { return }
+        projects.drop(dropped, on: project)
+        namesProject = project.id
+        show(.project(project.id))
     }
 
     func requestWindow() { windowRequests += 1 }

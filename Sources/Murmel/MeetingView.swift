@@ -5,6 +5,7 @@ import SwiftUI
 /// One meeting: own notes and the summary in front, the conversation beside them.
 struct MeetingView: View {
     let meetings: MeetingController
+    let projects: Projects
     let meeting: Meeting
 
     enum Page: String, CaseIterable { case summary = "Summary", notes = "Notes" }
@@ -102,7 +103,7 @@ struct MeetingView: View {
     private var subtitle: String {
         var parts = [info.start.formatted(date: .long, time: .shortened)]
         if let end = info.end {
-            parts.append(Duration.seconds(max(60, end.timeIntervalSince(info.start))).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+            parts.append(MeetingInfo.length(end.timeIntervalSince(info.start)))
         }
         if let app = info.app { parts.append(app) }
         return parts.joined(separator: " · ")
@@ -191,7 +192,9 @@ struct MeetingView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Menu("More", systemImage: "ellipsis.circle") {
+            Menu("More", systemImage: "ellipsis") {
+                ProjectMenu(projects: projects, item: .meeting(meeting.folder.lastPathComponent))
+                Divider()
                 Button("Summarize Again") {
                     saveNotes()
                     meetings.summarizeAgain(meeting)

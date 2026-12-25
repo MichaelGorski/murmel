@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MurmelCore
 
-private let meeting = LibraryItem.meeting("2026-12-25 23-20 App/Design"), dictation = LibraryItem.dictation(Date(timeIntervalSince1970: 1_797_930_000))
+private let meeting = EntryID.meeting("2026-12-25 23-20 App/Design"), dictation = EntryID.dictation(Date(timeIntervalSince1970: 1_797_930_000))
 
 @Test func anEntryIsInOneProjectAtMost() throws {
     let library = temporaryFolder()

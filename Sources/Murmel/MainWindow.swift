@@ -1,153 +1,179 @@
 import MurmelCore
 import SwiftUI
 
-/// All meetings and dictations on the left, the chosen one on the right.
+/// The pages in the sidebar.
+enum Page: Hashable {
+    case home, meetings, dictations
+    case project(Project.ID)
+}
+
+/// Pages and projects on the left, the chosen one on the right.
 struct MainWindow: View {
-    let model: AppModel
-    @State private var search = ""
-
-    private static let dictations = URL(filePath: "/dictations")
-
-    private var meetings: MeetingController { model.meetings }
-    private var found: [MeetingController.Entry] {
-        search.isEmpty ? meetings.entries : meetings.entries.filter { $0.searchText.localizedStandardContains(search) }
-    }
+    @Bindable var model: AppModel
 
     var body: some View {
-        @Bindable var meetings = meetings
         NavigationSplitView {
-            List(selection: $meetings.selection) {
-                Label("Dictations", systemImage: "text.cursor").tag(Self.dictations)
-                ForEach(Self.sections(found), id: \.title) { section in
-                    Section(section.title) {
-                        ForEach(section.entries) { entry in
-                            MeetingRow(
-                                entry: entry, isRecording: meetings.recording?.meeting == entry.meeting,
-                                isWorking: meetings.working[entry.id] != nil
-                            )
-                            .tag(entry.id)
-                            .contextMenu {
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.meeting.folder]) }
-                                Button("Move to Trash", role: .destructive) { meetings.moveToTrash(entry.meeting) }
-                                    .disabled(meetings.recording?.meeting == entry.meeting || meetings.working[entry.id] != nil)
-                            }
+            Sidebar(model: model).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+        } detail: {
+            NavigationStack(path: opened) {
+                page
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.page)
+                    .navigationDestination(for: URL.self) { folder in
+                        if let entry = model.meetings.entries.first(where: { $0.id == folder }) {
+                            MeetingView(meetings: model.meetings, projects: model.projects, meeting: entry.meeting).id(folder)
+                                .background(Theme.page)
                         }
                     }
-                }
-            }
-            .searchable(text: $search, placement: .sidebar, prompt: "Search")
-            .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 340)
-        } detail: {
-            if meetings.selection == Self.dictations {
-                DictationList(dictations: model.dictations, search: search)
-            } else if let entry = meetings.entries.first(where: { $0.id == meetings.selection }) {
-                MeetingView(meetings: meetings, meeting: entry.meeting).id(entry.id)
-            } else {
-                ContentUnavailableView {
-                    Label("No meeting selected", systemImage: "waveform")
-                } description: {
-                    Text("Murmel offers to take notes when a call starts. You can also start by yourself.")
-                } actions: {
-                    Button("Start Meeting") { Task { await meetings.start() } }
-                }
+                    .toolbar { toolbar }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if meetings.recording == nil {
-                    Button("Start Meeting", systemImage: "record.circle") { Task { await meetings.start() } }
-                        .help("Record the microphone and the Mac's sound")
-                }
-            }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .searchable(text: $model.search, placement: .sidebar, prompt: "Search everything")
+        .frame(minWidth: 860, minHeight: 520)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.projects.load() }
+        .alert("That did not work", isPresented: Binding(get: { model.projects.problem != nil }, set: { if !$0 { model.projects.problem = nil } })) {
+        } message: {
+            Text(model.projects.problem ?? "")
         }
-        .frame(minWidth: 820, minHeight: 480)
     }
 
-    static func sections(_ entries: [MeetingController.Entry], now: Date = .now) -> [(title: String, entries: [MeetingController.Entry])] {
-        let calendar = Calendar.current
-        var sections: [(title: String, entries: [MeetingController.Entry])] = []
-        for entry in entries {
-            let date = entry.info.start
-            let title =
-                calendar.isDate(date, inSameDayAs: now) ? "Today"
-                : calendar.isDate(date, inSameDayAs: now.addingTimeInterval(-86_400)) ? "Yesterday"
-                : date.formatted(.dateTime.month(.wide).year())
-            if sections.last?.title == title { sections[sections.count - 1].entries.append(entry) }
-            else { sections.append((title, [entry])) }
-        }
-        return sections
+    /// The open meeting lies on top of the page it was opened from.
+    private var opened: Binding<[URL]> {
+        Binding(get: { model.meetings.selection.map { [$0] } ?? [] }, set: { model.meetings.selection = $0.last })
     }
-}
 
-private struct MeetingRow: View {
-    let entry: MeetingController.Entry
-    let isRecording: Bool
-    let isWorking: Bool
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.info.displayTitle).lineLimit(1)
-                Text(entry.info.start.formatted(.dateTime.day().month(.abbreviated).hour().minute())).font(.caption).foregroundStyle(.secondary)
+    @ViewBuilder private var page: some View {
+        if !model.search.isEmpty {
+            EntryPage(model: model, title: "Search", entries: model.entries.filter { $0.matches(model.search) }) {
+                ContentUnavailableView.search(text: model.search)
             }
-            Spacer()
-            if isRecording {
-                Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Recording")
-            } else if isWorking {
-                ProgressView().controlSize(.mini).accessibilityLabel("Working")
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-extension MeetingInfo {
-    var displayTitle: String {
-        title.isEmpty ? "Meeting at \(start.formatted(date: .omitted, time: .shortened))" : title
-    }
-}
-
-struct DictationList: View {
-    let dictations: [Dictation]
-    let search: String
-
-    private var found: [Dictation] {
-        search.isEmpty ? dictations : dictations.filter { ($0.text + $0.raw).localizedStandardContains(search) }
-    }
-
-    var body: some View {
-        if found.isEmpty {
-            ContentUnavailableView(
-                search.isEmpty ? "No dictations yet" : "Nothing found", systemImage: "text.cursor",
-                description: Text(search.isEmpty ? "Hold the right Option key, speak and release it." : ""))
         } else {
-            List(found) { dictation in
-                DictationRow(dictation: dictation)
+            switch model.page {
+            case .home, nil: HomePage(model: model)
+            case .meetings:
+                EntryPage(model: model, title: "Meetings", entries: model.entries.filter { if case .meeting = $0 { true } else { false } }) {
+                    ContentUnavailableView {
+                        Label("No meetings yet", systemImage: "person.wave.2")
+                    } description: {
+                        Text("Murmel offers to take notes when a call starts. You can also start by yourself.")
+                    } actions: {
+                        Button("Start Meeting") { Task { await model.meetings.start() } }
+                    }
+                }
+            case .dictations:
+                EntryPage(model: model, title: "Dictations", entries: model.entries.filter { if case .dictation = $0 { true } else { false } }) {
+                    TryDictation()
+                }
+            case .project(let id):
+                if let project = model.projects[id] { ProjectPage(model: model, project: project).id(id) }
+                else { ContentUnavailableView("This project is gone", systemImage: "folder") }
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            if let recording = model.meetings.recording {
+                Button { model.meetings.selection = recording.meeting.folder } label: {
+                    Label("Recording", systemImage: "record.circle.fill").foregroundStyle(.red)
+                }
+                .labelStyle(.titleAndIcon).help("Open the meeting that is being recorded")
+            } else {
+                Button("Start Meeting", systemImage: "record.circle") { Task { await model.meetings.start() } }
+                    .labelStyle(.titleAndIcon).help("Record the microphone and the Mac's sound")
             }
         }
     }
 }
 
-private struct DictationRow: View {
-    let dictation: Dictation
-    @State private var showsOriginal = false
+private struct Sidebar: View {
+    @Bindable var model: AppModel
+    @State private var isTargeted: Project.ID?
+    @State private var isNewTargeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(showsOriginal ? dictation.raw : dictation.text).textSelection(.enabled)
-                .foregroundStyle(showsOriginal ? .secondary : .primary)
-            HStack(spacing: 12) {
-                Text([dictation.date.formatted(date: .abbreviated, time: .shortened), dictation.app].compactMap(\.self).joined(separator: " · "))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if dictation.raw != dictation.text {
-                    Button(showsOriginal ? "Show Cleaned Text" : "Show Original") { showsOriginal.toggle() }
+        List(selection: Binding(get: { model.search.isEmpty ? model.page : nil }, set: { if let page = $0 { model.show(page) } })) {
+            Label("Home", systemImage: "house").tag(Page.home)
+            Label("Meetings", systemImage: "person.wave.2").tag(Page.meetings)
+            Label("Dictations", systemImage: "text.quote").tag(Page.dictations)
+            Section("Projects") {
+                ForEach(model.projects.all) { project in
+                    Label {
+                        Text(project.name).lineLimit(1)
+                    } icon: {
+                        Image(systemName: "folder.fill").foregroundStyle(project.color.color)
+                    }
+                    .badge(project.items.count + (model.projects.files[project.id]?.count ?? 0))
+                    .padding(.vertical, 1)
+                    .listRowBackground(isTargeted == project.id ? RoundedRectangle(cornerRadius: 6).fill(project.color.color.opacity(0.25)).padding(.horizontal, 10) : nil)
+                    .dropDestination(for: Dropped.self) { dropped, _ in
+                        model.projects.drop(dropped, on: project)
+                        return true
+                    } isTargeted: { isOver in
+                        if isOver { isTargeted = project.id } else if isTargeted == project.id { isTargeted = nil }
+                    }
+                    .contextMenu { ProjectActions(model: model, project: project) }
+                    .tag(Page.project(project.id))
                 }
-                CopyButton(showsTitle: true) { RichText(showsOriginal ? dictation.raw : dictation.text) }
+                Button("New Project", systemImage: "plus") { model.createProject() }
+                    .buttonStyle(.plain).foregroundStyle(isNewTargeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .help("You can also drop something here")
+                    .dropDestination(for: Dropped.self) { dropped, _ in
+                        model.createProject(with: dropped)
+                        return true
+                    } isTargeted: { isNewTargeted = $0 }
             }
-            .font(.caption)
-            .buttonStyle(.link)
         }
-        .padding(.vertical, 6)
+        .safeAreaInset(edge: .bottom) { StatusLine(model: model) }
+    }
+}
+
+/// Says in one line whether Murmel is ready.
+private struct StatusLine: View {
+    let model: AppModel
+
+    var body: some View {
+        Group {
+            switch model.status {
+            case .loading: Text("Loading models…")
+            case .failed(let reason): Text(reason).foregroundStyle(.orange)
+            case .ready:
+                if model.hearsKey { Text("Hold right ⌥ and speak") } else { Text("Dictation key not allowed yet").foregroundStyle(.orange) }
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 10)
+    }
+}
+
+/// A page with a title and entries by day.
+struct EntryPage<Empty: View>: View {
+    let model: AppModel
+    let title: String
+    let entries: [LibraryEntry]
+    @ViewBuilder let empty: Empty
+
+    var body: some View {
+        if entries.isEmpty {
+            empty
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(Theme.title)
+                    DayList(model: model, days: Day.group(entries))
+                }
+                .pageWidth()
+            }
+        }
+    }
+}
+
+extension View {
+    func pageWidth() -> some View {
+        padding(EdgeInsets(top: 12, leading: 32, bottom: 40, trailing: 32))
+            .frame(maxWidth: Theme.width + 64, alignment: .leading)
+            .frame(maxWidth: .infinity)
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something in the library that can belong to a project. Written as readable text, for example "meeting/2026-12-25 23-20".
-public enum LibraryItem: Hashable, Sendable, Codable {
+public enum EntryID: Hashable, Sendable, Codable {
     /// The name of its folder.
     case meeting(String)
     case dictation(Date)
@@ -57,7 +57,7 @@ public struct Project: Sendable, Identifiable, Equatable {
     public let folder: URL
     public let id: UUID
     public let color: Color
-    public let items: [LibraryItem]
+    public let items: [EntryID]
 
     public var name: String { folder.lastPathComponent }
 }
@@ -107,7 +107,7 @@ public struct ProjectStore: Sendable {
     }
 
     /// Puts entries into a project and takes them out of every other one. Without a project they belong to none.
-    public func move(_ items: [LibraryItem], to target: Project?) throws {
+    public func move(_ items: [EntryID], to target: Project?) throws {
         let texts = items.map(\.text)
         // First in, then out, so that an error in between never loses an entry.
         if let target {
@@ -158,7 +158,7 @@ public struct ProjectStore: Sendable {
         let info = try info(in: folder)
         return Project(
             folder: URL(filePath: folder.path, directoryHint: .isDirectory), id: info.id, color: info.color,
-            items: info.items.compactMap(LibraryItem.init))
+            items: info.items.compactMap(EntryID.init))
     }
 
     private func save(_ info: Project.Info, in folder: URL) throws {

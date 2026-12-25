@@ -22,6 +22,8 @@ import Testing
     }
     NSApplication.shared.setActivationPolicy(.accessory)
     window.orderFrontRegardless()
+    // Beside the screen, so that the pictures do not disturb anybody who is working.
+    window.setFrameOrigin(NSPoint(x: -4_000, y: 200))
     try await Task.sleep(for: .milliseconds(700))
     let capture = try Process.run(
         URL(filePath: "/usr/sbin/screencapture"),
@@ -88,34 +90,54 @@ private func sampleMeeting(in library: URL) throws {
             ]), transcript: transcript)
 }
 
-@MainActor @Test func mainWindowShowsAMeeting() async throws {
+private let dictations = [
+    Dictation(date: .now.addingTimeInterval(-900), app: "Mail", raw: "ähm wir treffen uns am dienstag nein am mittwoch", text: "Wir treffen uns am Mittwoch."),
+    Dictation(date: .now.addingTimeInterval(-3_000), app: "Slack", raw: "Please send me the file.", text: "Please send me the file."),
+    Dictation(
+        date: .now.addingTimeInterval(-90_000), app: "Notes", raw: "a",
+        text: String(repeating: "Die Buchungsfunktion braucht noch einen Kalender, damit Kunden freie Termine sehen. ", count: 6)),
+]
+
+@MainActor @Test func mainWindowShowsEveryPage() async throws {
     let library = FileManager.default.temporaryDirectory.appending(path: "murmel-\(UUID())", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: library) }
-    try sampleMeeting(in: library)
-    let model = AppModel(library: library)
-    await model.meetings.load()
-    #expect(model.meetings.entries.count == 1)
-    #expect(model.meetings.working.isEmpty)
     let size = CGSize(width: 1080, height: 700)
-    model.meetings.selection = model.meetings.entries.first?.id
+    try await snapshot("home-empty", size: size, MainWindow(model: AppModel(library: library)))
+
+    try sampleMeeting(in: library.appending(path: "Meetings"))
+    let model = AppModel(library: library, dictations: dictations)
+    await model.meetings.load()
+    #expect(model.entries.count == 4)
+    #expect(model.meetings.working.isEmpty)
+    let entry = try #require(model.meetings.entries.first), item = LibraryEntry.meeting(entry).id
+
+    let website = try #require(model.projects.create("Website")), app = try #require(model.projects.create("Murmel"))
+    let picture = library.appending(path: "Bildschirmfoto.png")
+    try #require(NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.tiffRepresentation).write(to: picture)
+    model.projects.drop([.entry(DraggedEntry(item: item, text: "")), .file(picture), .picture(Data([1]), .png)], on: website)
+    model.projects.move([.dictation(dictations[0].date)], to: app)
+    #expect(model.projects.project(of: item)?.id == website.id)
+    #expect(model.projects.files[website.id]?.count == 2)
+
+    try await snapshot("home", size: size, MainWindow(model: model))
+    try await snapshot("home-dark", size: size, dark: true, MainWindow(model: model))
+    model.show(.project(website.id))
+    try await snapshot("project", size: size, MainWindow(model: model))
+    model.search = "Buchungsfunktion"
+    try await snapshot("search", size: size, MainWindow(model: model))
+    model.show(.home)
+
+    model.meetings.selection = entry.id
     try await snapshot("main-summary", size: size, MainWindow(model: model))
     try await snapshot("main-summary-dark", size: size, dark: true, MainWindow(model: model))
-    let meeting = try #require(model.meetings.entries.first?.meeting)
-    model.meetings.recording = .init(meeting: meeting, start: .now.addingTimeInterval(-75), turns: meeting.transcript!.turns, app: "com.microsoft.teams2")
+    model.meetings.recording = .init(
+        meeting: entry.meeting, start: .now.addingTimeInterval(-75), turns: entry.meeting.transcript!.turns, app: "com.microsoft.teams2")
     try await snapshot("main-recording", size: size, MainWindow(model: model))
-    model.meetings.recording = nil
-    model.meetings.selection = nil
-    try await snapshot("main-empty", size: size, MainWindow(model: model))
 }
 
-@MainActor @Test func namesAndDictationsAreShown() async throws {
+@MainActor @Test func namesAndCallsAreShown() async throws {
     let guess = Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hallo, ich bin Jonas, ich mache die Entwicklung."))
     try await snapshot("name", NameEditor(speaker: guess, attendees: ["Anna Weber", "Jonas Klein"]) { _ in })
-    let dictations = [
-        Dictation(date: .now, app: "Mail", raw: "ähm wir treffen uns am dienstag nein am mittwoch", text: "Wir treffen uns am Mittwoch."),
-        Dictation(date: .now, app: "Slack", raw: "Please send me the file.", text: "Please send me the file."),
-    ]
-    try await snapshot("dictations", size: CGSize(width: 700, height: 300), DictationList(dictations: dictations, search: ""))
     try await snapshot(
         "call", PromptView(
             prompt: Prompt(title: "Microsoft Teams is in a call", detail: "Ask the others before you record.", action: "Take Notes",
