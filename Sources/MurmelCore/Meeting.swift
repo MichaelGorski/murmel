@@ -220,6 +220,10 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         transcript == nil && Track.allCases.contains { FileManager.default.fileExists(atPath: recording($0).path) }
     }
 
+    public var isUnfinished: Bool {
+        needsTranscript || (summary == nil && transcript.map { !$0.turns.isEmpty } ?? false)
+    }
+
     /// Title, notes, transcript and summary in one searchable text.
     public var searchText: String {
         let spoken = transcript?.turns ?? liveTurns

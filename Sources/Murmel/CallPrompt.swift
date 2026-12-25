@@ -1,0 +1,147 @@
+import AppKit
+import MurmelCore
+import SwiftUI
+
+/// Watches for calls and offers to take notes. It never starts a recording by itself.
+@MainActor final class CallWatcher {
+    private let meetings: MeetingController
+    private let openWindow: () -> Void
+    private var detector = CallDetector()
+    private let panel = PromptPanel()
+
+    init(meetings: MeetingController, openWindow: @escaping () -> Void) {
+        self.meetings = meetings
+        self.openWindow = openWindow
+    }
+
+    func run() async {
+        while !Task.isCancelled {
+            let processes = await Task.detached { AudioProcess.current() }.value
+            switch detector.update(processes, at: ProcessInfo.processInfo.systemUptime) {
+            case .began(let app): offer(app)
+            case .ended(let app): ended(app)
+            case nil: break
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func offer(_ app: String) {
+        guard Preferences.offersNotes, meetings.recording == nil else { return }
+        panel.show(
+            Prompt(
+                title: "\(AppNames.name(app)) is in a call", detail: "Ask the others before you record.", action: "Take Notes",
+                second: ("Copy Question", { Consent.copy() }), dismiss: "Not Now"),
+            for: .seconds(45)
+        ) { [meetings, openWindow] in
+            Task {
+                await meetings.start(app: app)
+                openWindow()
+            }
+        }
+    }
+
+    private func ended(_ app: String) {
+        guard meetings.recording?.app == app else { return panel.close() }
+        // Finishes by itself, because a forgotten recording is worse than one that has to be started again.
+        panel.show(
+            Prompt(title: "The call has ended", detail: "The notes are finished in a minute.", action: "Finish Now", second: nil, dismiss: "Keep Recording"),
+            for: .seconds(60), actsAtTheEnd: true
+        ) { [meetings] in Task { await meetings.stop() } }
+    }
+}
+
+enum Consent {
+    static let question = """
+        Darf ich unser Gespräch für meine Notizen mitschreiben lassen? Alles bleibt auf meinem Rechner.
+        May I have our conversation transcribed for my notes? Everything stays on my computer.
+        """
+
+    @MainActor static func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(question, forType: .string)
+    }
+}
+
+struct Prompt {
+    let title: String
+    let detail: String
+    let action: String
+    let second: (title: String, run: () -> Void)?
+    let dismiss: String
+}
+
+struct PromptView: View {
+    let prompt: Prompt
+    let accept: () -> Void
+    let close: () -> Void
+    @State private var usedSecond = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prompt.title).font(.headline)
+                Text(prompt.detail).font(.callout).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button(prompt.action, action: accept).buttonStyle(.borderedProminent)
+                if let second = prompt.second {
+                    Button(usedSecond ? "Copied" : second.title) {
+                        second.run()
+                        usedSecond = true
+                    }
+                }
+                Spacer(minLength: 12)
+                Button(prompt.dismiss, action: close).buttonStyle(.borderless).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(width: 360, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .padding(10)
+    }
+}
+
+/// Sits in the upper right corner and does not take the focus from the call.
+@MainActor final class PromptPanel {
+    private var panel: NSPanel?
+    private var timer: Task<Void, Never>?
+
+    func show(_ prompt: Prompt, for time: Duration, actsAtTheEnd: Bool = false, action: @escaping () -> Void) {
+        close()
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        let host = NSHostingView(
+            rootView: PromptView(
+                prompt: prompt,
+                accept: { [weak self] in
+                    self?.close()
+                    action()
+                }, close: { [weak self] in self?.close() }))
+        panel.contentView = host
+        let size = host.fittingSize
+        if let screen = NSScreen.main?.visibleFrame {
+            panel.setFrame(
+                NSRect(x: screen.maxX - size.width - 8, y: screen.maxY - size.height - 8, width: size.width, height: size.height), display: true)
+        }
+        panel.orderFrontRegardless()
+        self.panel = panel
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            guard !Task.isCancelled else { return }
+            self?.close()
+            if actsAtTheEnd { action() }
+        }
+    }
+
+    func close() {
+        timer?.cancel()
+        panel?.close()
+        panel = nil
+    }
+}

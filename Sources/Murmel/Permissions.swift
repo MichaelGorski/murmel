@@ -1,11 +1,12 @@
 import AVFoundation
 import AppKit
 import CoreGraphics
+import EventKit
 import SwiftUI
 
 /// What macOS has to allow before dictation works. Nothing is requested before the user presses the button.
 enum Permission: CaseIterable, Identifiable {
-    case microphone, keyboard, insertion, clipboard
+    case microphone, keyboard, insertion, clipboard, calendar
 
     var id: Self { self }
 
@@ -15,6 +16,7 @@ enum Permission: CaseIterable, Identifiable {
         case .keyboard: "Dictation key"
         case .insertion: "Insert text"
         case .clipboard: "Keep the clipboard (optional)"
+        case .calendar: "Calendar (optional)"
         }
     }
 
@@ -24,6 +26,7 @@ enum Permission: CaseIterable, Identifiable {
         case .keyboard: "Notices the right Option key in every app (Input Monitoring)."
         case .insertion: "Pastes the text at the cursor (Accessibility)."
         case .clipboard: "Puts back what you had copied. Choose “Allow” for Murmel under Paste from Other Apps."
+        case .calendar: "Offers the title and the attendees of the event for a meeting."
         }
     }
 
@@ -33,6 +36,7 @@ enum Permission: CaseIterable, Identifiable {
         case .keyboard: CGPreflightListenEventAccess()
         case .insertion: CGPreflightPostEventAccess()
         case .clipboard: NSPasteboard.general.accessBehavior == .alwaysAllow
+        case .calendar: MeetingCalendar.isAllowed
         }
     }
 
@@ -53,6 +57,12 @@ enum Permission: CaseIterable, Identifiable {
             // macOS lists an app under this setting only after it has read the clipboard once.
             _ = NSPasteboard.general.string(forType: .string)
             openSettings("Privacy_Pasteboard")
+        case .calendar:
+            if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
+                _ = try? await EKEventStore().requestFullAccessToEvents()
+            } else {
+                openSettings("Privacy_Calendars")
+            }
         }
     }
 
@@ -61,7 +71,7 @@ enum Permission: CaseIterable, Identifiable {
             URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)")!)
     }
 
-    static var missing: [Permission] { allCases.filter { $0 != .clipboard && !$0.isGranted } }
+    static var missing: [Permission] { [.microphone, .keyboard, .insertion].filter { !$0.isGranted } }
 }
 
 struct PermissionsView: View {
@@ -92,7 +102,7 @@ struct PermissionsView: View {
                     }
                 }
             }
-            Text("Then hold the right Option key, speak, and release it. Tap it once to speak hands-free. Esc cancels.")
+            Text("Then hold the right Option key, speak, and release it. Tap it once to speak hands-free. Esc cancels. For your first meeting, macOS asks once more for the sound of the Mac.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(24)

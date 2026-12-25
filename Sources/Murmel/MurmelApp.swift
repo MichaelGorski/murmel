@@ -15,10 +15,25 @@ import os
     /// False until macOS lets Murmel notice the dictation key.
     private(set) var hearsKey = false
 
-    let engines = Engines()
+    /// Counts up to ask for the main window; only a SwiftUI view can open it.
+    private(set) var windowRequests = 0
+
+    let engines: Engines
+    let meetings: MeetingController
     private var dictation: DictationController?
+    private var calls: CallWatcher?
+
+    init(library: URL = Meeting.library) {
+        engines = Engines()
+        meetings = MeetingController(engines: engines, library: library)
+    }
 
     func start() async {
+        dictations = await Task.detached { DictationLog().all() }.value
+        await meetings.load()
+        let calls = CallWatcher(meetings: meetings) { [weak self] in self?.windowRequests += 1 }
+        self.calls = calls
+        Task { await calls.run() }
         dictation = DictationController(engines: engines) { [weak self] in self?.dictations.insert($0, at: 0) }
         Task {
             // Works without a restart as soon as the permission is there.
@@ -41,7 +56,15 @@ struct MurmelApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        MenuBarExtra("Murmel", systemImage: "waveform") { MenuContent(model: delegate.model) }
+        MenuBarExtra { MenuContent(model: delegate.model) } label: { MenuLabel(model: delegate.model) }
+        Window("Murmel", id: "main") {
+            MainWindow(model: delegate.model)
+                // With an open window, Murmel appears in the Dock and in the app switcher.
+                .onAppear { NSApp.setActivationPolicy(.regular) }
+                .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        }
+        .defaultSize(width: 1080, height: 700)
+        .defaultLaunchBehavior(.suppressed)
         Window("Permissions", id: "permissions") { PermissionsView() }
             .windowResizability(.contentSize)
             .defaultLaunchBehavior(Permission.missing.isEmpty ? .suppressed : .presented)
@@ -57,12 +80,30 @@ struct MurmelApp: App {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) { model.meetings.stopForQuitting() }
+}
+
+private struct MenuLabel: View {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(systemName: model.meetings.recording == nil ? "waveform" : "record.circle")
+            .accessibilityLabel(model.meetings.recording == nil ? "Murmel" : "Murmel is recording a meeting")
+            .onChange(of: model.windowRequests) {
+                openWindow(id: "main")
+                NSApp.activate()
+            }
+    }
 }
 
 struct MenuContent: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var offersNotes = Preferences.offersNotes
+    @State private var keepsSound = Preferences.keepsSound
 
     var body: some View {
         switch model.status {
@@ -70,6 +111,18 @@ struct MenuContent: View {
         case .ready: Text(model.hearsKey ? "Hold right ⌥ and speak" : "Permission missing")
         case .failed(let reason): Text(reason)
         }
+        Divider()
+        if model.meetings.recording == nil {
+            Button("Start Meeting") {
+                Task {
+                    await model.meetings.start()
+                    if model.meetings.recording != nil { show("main") }
+                }
+            }
+        } else {
+            Button("Finish Meeting") { Task { await model.meetings.stop() } }
+        }
+        Button("Open Murmel") { show("main") }.keyboardShortcut("o")
         Divider()
         if !model.dictations.isEmpty {
             Section("Copy again") {
@@ -87,10 +140,9 @@ struct MenuContent: View {
             try? list.createIfMissing()
             NSWorkspace.shared.open(list.file)
         }
-        Button("Permissions…") {
-            openWindow(id: "permissions")
-            NSApp.activate()
-        }
+        Button("Permissions…") { show("permissions") }
+        Toggle("Offer Notes When a Call Starts", isOn: $offersNotes).onChange(of: offersNotes) { Preferences.offersNotes = $1 }
+        Toggle("Keep the Sound of Meetings", isOn: $keepsSound).onChange(of: keepsSound) { Preferences.keepsSound = $1 }
         Toggle("Open at Login", isOn: $opensAtLogin)
             .onChange(of: opensAtLogin) { _, wanted in
                 try? wanted ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
@@ -98,5 +150,10 @@ struct MenuContent: View {
             }
         Divider()
         Button("Quit Murmel") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+
+    private func show(_ window: String) {
+        openWindow(id: window)
+        NSApp.activate()
     }
 }
