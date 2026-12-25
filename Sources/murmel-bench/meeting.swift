@@ -34,6 +34,12 @@ func benchMeeting(_ folder: URL, _ seating: Seating) async throws {
     print(transcript.markdown)
     print("\(seating.rawValue): \(me.count / 16_000) s of sound in \(time), models included")
     score(transcript, truth)
+    let engine = try TextEngine(TextEngine.summaryModel, contextTokens: 16_384)
+    print("names:", try await Summarizer.nameSpeakers(transcript, on: engine).map(\.label))
+    // One voice is already known, as in most later meetings.
+    var known = transcript
+    known.speakers[1].name = "Known Voice"
+    print("names:", try await Summarizer.nameSpeakers(known, on: engine).map(\.label))
 }
 
 private func score(_ transcript: Transcript, _ truth: [Truth]) {

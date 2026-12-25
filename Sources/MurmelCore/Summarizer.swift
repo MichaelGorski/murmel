@@ -5,16 +5,16 @@ import NaturalLanguage
 public enum Summarizer {
     /// Finds the names speakers gave themselves. Returns the speakers with a guess where none was confirmed.
     public static func nameSpeakers(_ transcript: Transcript, on engine: TextEngine) async throws -> [Speaker] {
-        let open = transcript.speakers.filter { $0.id != 0 && $0.name == nil && $0.guess == nil }
-        guard !open.isEmpty else { return transcript.speakers }
+        func isOpen(_ speaker: Speaker) -> Bool { speaker.id != 0 && speaker.name == nil && speaker.guess == nil }
+        guard transcript.speakers.contains(where: isOpen) else { return transcript.speakers }
         // People introduce themselves early, and a speaker who joins later does so in the first own turns.
         var seen: [Int: Int] = [:]
         let turns = transcript.turns.filter { turn in
             seen[turn.speaker, default: 0] += 1
             return turn.id <= 40 || seen[turn.speaker]! <= 3
         }
-        // An entry for everyone: with a free list the model tends to answer with an empty one.
-        let entries = open.map { #""{\"speaker\": \#($0.id), \"line\": " number ", \"name\": " string "}""# }
+        // An entry for everyone, also for those with a name: with a free or shorter list the model tends to find nobody.
+        let entries = transcript.speakers.filter { $0.id != 0 }.map { #""{\"speaker\": \#($0.id), \"line\": " number ", \"name\": " string "}""# }
         let answer = try await engine.complete(
             system: """
                 Who are the speakers in this conversation? For every speaker give the own name that this speaker \
@@ -27,7 +27,7 @@ public enum Summarizer {
         let found = try JSON.decoder.decode([Found].self, from: Data(answer.utf8))
         return transcript.speakers.map { speaker in
             // Only a name that this speaker really says in that line counts.
-            guard let item = found.first(where: { $0.speaker == speaker.id }),
+            guard isOpen(speaker), let item = found.first(where: { $0.speaker == speaker.id }),
                 let turn = transcript.turns.first(where: { $0.id == item.line }), turn.speaker == speaker.id,
                 contains(turn.text, item.name)
             else { return speaker }
