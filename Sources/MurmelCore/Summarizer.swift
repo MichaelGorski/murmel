@@ -89,32 +89,60 @@ public enum Summarizer {
 
     // MARK: Checks
 
-    /// Drops points without a source and people who do not occur; marks numbers nobody said.
+    /// Drops points without a source and people who do not occur; marks numbers, days and months nobody said there.
     static func checked(_ summary: Summary, against transcript: Transcript) -> Summary {
-        let known = Set(transcript.turns.map(\.id))
         let names = transcript.speakers.map(plainName)
         let everything = transcript.turns.map(\.text).joined(separator: " ")
-        let said = numbers(in: everything), words = Set(WordErrors.words(everything))
-        func check(_ point: Summary.Point) -> Summary.Point? {
-            let turns = Array(Set(point.turns).intersection(known)).sorted()
+        let places = Dictionary(uniqueKeysWithValues: transcript.turns.enumerated().map { ($1.id, $0) })
+        func check(_ point: Summary.Point, due: String = "") -> Summary.Point? {
+            let turns = Array(Set(point.turns).filter { places[$0] != nil }).sorted()
             guard !turns.isEmpty, !point.text.isEmpty else { return nil }
-            let doubtful = numbers(in: point.text).filter { !said.contains($0) && !isSpelledOut($0, in: words) }.sorted()
-            return Summary.Point(text: point.text, turns: turns, doubtful: doubtful.isEmpty ? nil : doubtful)
+            // The model names the most important lines; what belongs to them stands right before or after.
+            let nearby = Set(turns.flatMap { (places[$0]! - 3)...(places[$0]! + 3) }).filter(transcript.turns.indices.contains).sorted()
+            let doubtful = unsaid(in: "\(point.text) \(due)", by: nearby.map { transcript.turns[$0].text }.joined(separator: " "), or: everything)
+            return Summary.Point(text: point.text, turns: turns, doubtful: doubtful)
         }
         var result = summary
-        result.decisions = summary.decisions.compactMap(check)
-        result.questions = summary.questions.compactMap(check)
+        result.doubtful = unsaid(in: "\(summary.title) \(summary.overview)", by: everything, or: everything)
+        result.decisions = summary.decisions.compactMap { check($0) }
+        result.questions = summary.questions.compactMap { check($0) }
         result.tasks = summary.tasks.compactMap { task in
-            check(task.point).map {
+            check(task.point, due: task.due).map {
                 let exists = names.contains(task.person) || contains(everything, task.person)
                 return Summary.Task(person: exists ? task.person : "", due: task.due, point: $0)
             }
         }
         result.topics = summary.topics.compactMap { topic in
-            let points = topic.points.compactMap(check)
+            let points = topic.points.compactMap { check($0) }
             return points.isEmpty ? nil : Summary.Topic(title: topic.title, points: points)
         }
         return result
+    }
+
+    /// The numbers, days and months of `text` that nobody said; nil when there are none. Numbers and days have to occur
+    /// in `source`. A month is often named only once, so it may stand anywhere in the conversation.
+    private static func unsaid(in text: String, by source: String, or everything: String) -> [String]? {
+        let said = numbers(in: source), words = Set(WordErrors.words(source)), allWords = Set(WordErrors.words(everything))
+        let used = Set(WordErrors.words(text))
+        func missing(_ names: Set<String>, from words: Set<String>) -> [String] {
+            names.intersection(used).filter { name in !words.contains { $0.hasPrefix(name) } }.map(\.capitalized).sorted()
+        }
+        let result = numbers(in: text).filter { !said.contains($0) && !isSpelledOut($0, in: words) }.sorted()
+            + missing(weekdays, from: words) + missing(months, from: allWords)
+        return result.isEmpty ? nil : result
+    }
+
+    private static let weekdays = calendarWords(\.weekdaySymbols)
+    /// Without "may", which is mostly a verb.
+    private static let months = calendarWords(\.monthSymbols).subtracting(["may"])
+
+    /// In German and English.
+    private static func calendarWords(_ symbols: (Calendar) -> [String]) -> Set<String> {
+        Set(["de", "en"].flatMap { language in
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.locale = Locale(identifier: language)
+            return symbols(calendar).flatMap { WordErrors.words($0) }
+        })
     }
 
     /// Whole words only: "Jan" is not in "Januar".

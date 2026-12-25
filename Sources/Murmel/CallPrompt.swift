@@ -12,13 +12,20 @@ import SwiftUI
     init(meetings: MeetingController, openWindow: @escaping () -> Void) {
         self.meetings = meetings
         self.openWindow = openWindow
+        meetings.onLoss = { [panel] text in
+            panel.show(
+                Prompt(title: "A part of the meeting is not recorded", detail: text, action: "Open Murmel", second: nil, dismiss: "OK"),
+                for: .seconds(120), action: openWindow)
+        }
     }
 
     func run() async {
         while !Task.isCancelled {
             let processes = await Task.detached { AudioProcess.current() }.value
-            switch detector.update(processes, at: ProcessInfo.processInfo.systemUptime) {
-            case .began(let app): offer(app)
+            let event = detector.update(processes, at: ProcessInfo.processInfo.systemUptime)
+            meetings.callApp = detector.app
+            switch event {
+            case .began(let app): began(app)
             case .ended(let app): ended(app)
             case nil: break
             }
@@ -26,8 +33,15 @@ import SwiftUI
         }
     }
 
-    private func offer(_ app: String) {
-        guard Preferences.offersNotes, meetings.recording == nil else { return }
+    private func began(_ app: String) {
+        // The question whether to finish is out of date, for example when a call came back.
+        panel.close()
+        if let recording = meetings.recording {
+            // Somebody who starts the recording first and then joins the call means this call.
+            if recording.app == nil, Date.now.timeIntervalSince(recording.start) < 300 { meetings.recording?.app = app }
+            return
+        }
+        guard Preferences.offersNotes else { return }
         panel.show(
             Prompt(
                 title: "\(AppNames.name(app)) is in a call", detail: "Ask the others before you record.", action: "Take Notes",
@@ -42,12 +56,14 @@ import SwiftUI
     }
 
     private func ended(_ app: String) {
-        guard meetings.recording?.app == app else { return panel.close() }
+        guard let recording = meetings.recording, recording.app == app else { return panel.close() }
         // Finishes by itself, because a forgotten recording is worse than one that has to be started again.
         panel.show(
             Prompt(title: "The call has ended", detail: "The notes are finished in a minute.", action: "Finish Now", second: nil, dismiss: "Keep Recording"),
             for: .seconds(60), actsAtTheEnd: true
-        ) { [meetings] in Task { await meetings.stop() } }
+        ) { [meetings] in
+            if meetings.recording?.meeting == recording.meeting { meetings.stop() }
+        }
     }
 }
 

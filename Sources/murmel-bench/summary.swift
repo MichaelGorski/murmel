@@ -72,7 +72,7 @@ func benchSummary(_ model: URL, _ folders: [URL]) async throws {
             expect("never \(fact)", all.range(of: fact, options: [.regularExpression, .caseInsensitive]) == nil)
         }
         let points = summary.decisions + summary.questions + summary.tasks.map(\.point) + summary.topics.flatMap(\.points)
-        let doubtful = points.compactMap(\.doubtful).flatMap { $0 }
+        let doubtful = points.filter { $0.doubtful != nil }.map { "\($0.text) \($0.turns): \($0.doubtful!)" } + (summary.doubtful ?? [])
         print("-- \(model.lastPathComponent) \(folder.lastPathComponent): \(total - missing.count)/\(total) facts, \(points.count) points, doubtful numbers \(doubtful)\n   missing: \(missing)\n")
     }
 }

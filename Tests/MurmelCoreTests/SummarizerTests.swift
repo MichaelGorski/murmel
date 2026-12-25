@@ -24,11 +24,37 @@ private let transcript = Transcript(
 }
 
 @Test(arguments: [
-    ("Budget 14,000 Euro in 6 Tagen", nil), ("Start am 16. Februar", nil), ("Budget 15.000 Euro", ["15000"]), ("Am 3. Mai", ["3"]),
+    ("Budget 14,000 Euro in 6 Tagen", nil), ("Start am 16. Februar", nil), ("Budget 15.000 Euro", ["15000"]), ("Am 3. Mai", ["3", "Mai"]),
 ] as [(String, [String]?)])
 func inventedNumbersAreMarked(text: String, doubtful: [String]?) {
     let summary = Summary(title: "T", overview: "O", decisions: [.init(text: text, turns: [1])])
     #expect(Summarizer.checked(summary, against: transcript).decisions[0].doubtful == doubtful)
+}
+
+@Test func factsMustBeSaidNearTheirSource() {
+    var turns = transcript.turns
+    for id in 3...20 { turns.append(Turn(id: id, speaker: 0, start: Double(id) * 10, end: Double(id) * 10 + 5, text: "Weiter im Text.")) }
+    turns.append(Turn(id: 21, speaker: 1, start: 300, end: 305, text: "Ich melde mich am Freitag."))
+    let long = Transcript(speakers: transcript.speakers, turns: turns)
+    let summary = Summary(
+        title: "Start", overview: "Beschlossen am Montag, 14.000 Euro.",
+        tasks: [
+            .init(person: "Anna", due: "Freitag", point: .init(text: "Sich melden", turns: [21])),
+            .init(person: "Anna", due: "Freitag", point: .init(text: "Sich melden", turns: [10])),
+        ],
+        topics: [.init(title: "Geld", points: [.init(text: "14.000 Euro", turns: [2]), .init(text: "14.000 Euro", turns: [15])])])
+    let checked = Summarizer.checked(summary, against: long)
+    #expect(checked.doubtful == ["Montag"])
+    #expect(checked.tasks.map(\.point.doubtful) == [nil, ["Freitag"]])
+    #expect(checked.topics[0].points.map(\.doubtful) == [nil, ["14000"]])
+}
+
+@Test func guessedNamesStayMarked() {
+    let summary = Summary(title: "T", overview: "Das ist es.", tasks: [
+        .init(person: "Anna", due: "", point: .init(text: "Anrufen", turns: [2])), .init(person: "Michael", due: "", point: .init(text: "Warten", turns: [1])),
+    ])
+    let text = summary.markdown(transcript)
+    #expect(text.contains("**Anna?:** Anrufen") && text.contains("**Michael:** Warten") && text.contains("Noch nicht bestätigte Namen: Anna\n"))
 }
 
 @Test func languageFollowsTheConversation() {

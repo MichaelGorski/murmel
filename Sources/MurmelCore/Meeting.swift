@@ -70,6 +70,12 @@ public struct Transcript: Codable, Sendable, Equatable {
         speakers.first { $0.id == speaker }?.label ?? Speaker(id: speaker).label
     }
 
+    /// Names that Murmel has guessed and nobody has confirmed.
+    public var unconfirmed: [String] { speakers.filter { $0.name == nil }.compactMap { $0.guess?.name } }
+
+    /// Summaries use plain names. This adds the question mark to a guessed one.
+    public func marked(_ name: String) -> String { unconfirmed.contains(name) ? "\(name)?" : name }
+
     public var markdown: String {
         turns.map { "**\(label($0.speaker))** [\($0.clock)]\n\($0.text)\n" }.joined(separator: "\n")
     }

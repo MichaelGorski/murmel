@@ -83,7 +83,7 @@ private func sampleMeeting(in library: URL) throws {
             questions: [.init(text: "Wer macht die Fotos?", turns: [4])],
             topics: [
                 .init(title: "Budget", points: [
-                    .init(text: "Die Geschäftsführung hat 14.000 € freigegeben, 2.000 € mehr als geplant.", turns: [4], doubtful: ["2.000"])
+                    .init(text: "Die Geschäftsführung hat 14.000 € freigegeben, 2.000 € mehr als geplant.", turns: [4], doubtful: ["2000"])
                 ])
             ]), transcript: transcript)
 }
@@ -101,7 +101,7 @@ private func sampleMeeting(in library: URL) throws {
     try await snapshot("main-summary", size: size, MainWindow(model: model))
     try await snapshot("main-summary-dark", size: size, dark: true, MainWindow(model: model))
     let meeting = try #require(model.meetings.entries.first?.meeting)
-    model.meetings.recording = .init(meeting: meeting, start: .now.addingTimeInterval(-75), turns: meeting.transcript!.turns)
+    model.meetings.recording = .init(meeting: meeting, start: .now.addingTimeInterval(-75), turns: meeting.transcript!.turns, app: "com.microsoft.teams2")
     try await snapshot("main-recording", size: size, MainWindow(model: model))
     model.meetings.recording = nil
     model.meetings.selection = nil

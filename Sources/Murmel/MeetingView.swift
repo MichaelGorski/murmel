@@ -74,17 +74,14 @@ struct MeetingView: View {
                 .onSubmit { saveTitle() }
                 .accessibilityLabel("Title")
             Text(subtitle).font(.callout).foregroundStyle(.secondary)
-            if let recording { RecordingBar(recording: recording) { Task { await meetings.stop() } }.padding(.top, 8) }
+            if let recording { RecordingBar(recording: recording) { meetings.stop() }.padding(.top, 8) }
             if let step = meetings.working[meeting.folder] { WorkingBar(step: step).padding(.top, 8) }
-            if let problem = meetings.problems[meeting.folder] {
-                HStack {
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    if recording == nil, meetings.working[meeting.folder] == nil {
-                        Button("Try Again") { meetings.finishWork(on: meeting) }
-                    }
+            if let warning = info.warning { ProblemLabel(text: warning) }
+            if let problem = info.failure ?? meetings.problems[meeting.folder] {
+                ProblemLabel(text: problem)
+                if recording == nil, meetings.working[meeting.folder] == nil {
+                    Button("Try Again") { meetings.finishWork(on: meeting) }
                 }
-                .font(.callout)
-                .padding(.top, 8)
             }
         }
         .padding(EdgeInsets(top: 20, leading: 24, bottom: 12, trailing: 24))
@@ -204,7 +201,8 @@ struct MeetingView: View {
         summary = meeting.summary
         transcript = meeting.transcript
         if transcript == nil { liveTurns = meeting.liveTurns }
-        if summary != nil, !hadSummary { page = .summary }
+        // Never takes the editor away from somebody who is writing.
+        if summary != nil, !hadSummary, !isWriting { page = .summary }
         isLoaded = true
     }
 
@@ -217,13 +215,23 @@ struct MeetingView: View {
     }
 
     private func saveTitle() {
-        guard isLoaded, title != info.title, var saved = meeting.info else { return }
-        saved.title = title
+        guard isLoaded, title != info.title else { return }
         do {
-            try meeting.save(saved)
-            info = saved
+            try meeting.update { $0.title = title }
+            info.title = title
             meetings.changed(meeting)
         } catch { NSSound.beep() }
+    }
+}
+
+private struct ProblemLabel: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 8)
     }
 }
 
@@ -241,7 +249,7 @@ private struct RecordingBar: View {
                         .monospacedDigit()
                     Button("Finish", action: stop).buttonStyle(.borderedProminent).controlSize(.small)
                 }
-                if !recording.hearsOthers, time > 20 {
+                if !recording.hearsOthers, recording.app != nil, time > 20 {
                     HStack {
                         Text("No sound from the others yet. Murmel may need the permission “System Audio Recording”.")
                         Button("Open Settings") {
@@ -305,10 +313,17 @@ struct SummaryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(summary.overview).lineSpacing(4).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(summary.overview).lineSpacing(4).textSelection(.enabled)
+                    if let doubtful = summary.doubtful { DoubtLabel(facts: doubtful, place: "in the conversation") }
+                    if let transcript, !transcript.unconfirmed.isEmpty {
+                        Text("Not confirmed yet: \(transcript.unconfirmed.formatted()). Click a name in the conversation to confirm it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 section(summary.isGerman ? "Entscheidungen" : "Decisions", summary.decisions) { Text($0.text) }
                 section(summary.isGerman ? "Aufgaben" : "Tasks", summary.tasks, point: \.point) { task in
-                    let who = task.person.isEmpty ? Text("") : Text("\(Text(task.person).bold())  ")
+                    let who = task.person.isEmpty ? Text("") : Text("\(Text(transcript?.marked(task.person) ?? task.person).bold())  ")
                     let due = task.due.isEmpty ? Text("") : Text("  \(task.due)").foregroundStyle(.secondary)
                     return Text("\(who)\(task.point.text)\(due)")
                 }
@@ -342,6 +357,16 @@ struct SummaryView: View {
     }
 }
 
+private struct DoubtLabel: View {
+    let facts: [String]
+    let place: String
+
+    var body: some View {
+        Label("Please check \(facts.formatted()): not said \(place) in this form.", systemImage: "questionmark.circle")
+            .font(.caption).foregroundStyle(.orange)
+    }
+}
+
 private struct PointView: View {
     let text: Text
     let point: Summary.Point
@@ -354,8 +379,7 @@ private struct PointView: View {
             VStack(alignment: .leading, spacing: 3) {
                 text.lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if let doubtful = point.doubtful {
-                    Label("Nobody said \(doubtful.formatted()) in this form. Please check.", systemImage: "questionmark.circle")
-                        .font(.caption).foregroundStyle(.orange)
+                    DoubtLabel(facts: doubtful, place: "at this place")
                 }
             }
             Spacer(minLength: 12)

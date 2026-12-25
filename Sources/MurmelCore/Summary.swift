@@ -5,7 +5,7 @@ public struct Summary: Codable, Sendable, Equatable {
     public struct Point: Codable, Sendable, Equatable {
         public var text: String
         public var turns: [Int]
-        /// Numbers in the text that nobody said in those turns. Shown to the user as doubtful.
+        /// Numbers, days and months in the text that nobody said around those turns. Shown to the user as doubtful.
         public var doubtful: [String]?
 
         public init(text: String, turns: [Int], doubtful: [String]? = nil) {
@@ -41,6 +41,8 @@ public struct Summary: Codable, Sendable, Equatable {
     public var tasks: [Task]
     public var questions: [Point]
     public var topics: [Topic]
+    /// The same for the title and the overview, compared with the whole conversation.
+    public var doubtful: [String]?
 
     public init(
         title: String, overview: String, decisions: [Point] = [], tasks: [Task] = [], questions: [Point] = [], topics: [Topic] = []
@@ -61,10 +63,12 @@ public struct Summary: Codable, Sendable, Equatable {
                 of: pattern, with: NSRegularExpression.escapedTemplate(for: new), options: .regularExpression)
         }
         func change(_ point: Point) -> Point { Point(text: change(point.text), turns: point.turns, doubtful: point.doubtful) }
-        return Summary(
+        var result = Summary(
             title: change(title), overview: change(overview), decisions: decisions.map(change),
             tasks: tasks.map { Task(person: change($0.person), due: $0.due, point: change($0.point)) },
             questions: questions.map(change), topics: topics.map { Topic(title: change($0.title), points: $0.points.map(change)) })
+        result.doubtful = doubtful
+        return result
     }
 
     /// The headings follow the language of the summary.
@@ -82,9 +86,12 @@ public struct Summary: Codable, Sendable, Equatable {
             lines.isEmpty ? "" : "\n## \(title)\n\n" + lines.map { "- \($0)\n" }.joined()
         }
         var text = "# \(title)\n\n\(overview)\n"
+        if !transcript.unconfirmed.isEmpty {
+            text += "\n\(isGerman ? "Noch nicht bestätigte Namen" : "Names not confirmed yet"): \(transcript.unconfirmed.joined(separator: ", "))\n"
+        }
         text += list(isGerman ? "Entscheidungen" : "Decisions", decisions.map { $0.text + place($0) })
         text += list(isGerman ? "Aufgaben" : "Tasks", tasks.map { task in
-            let who = task.person.isEmpty ? "" : "**\(task.person):** "
+            let who = task.person.isEmpty ? "" : "**\(transcript.marked(task.person)):** "
             return who + task.point.text + (task.due.isEmpty ? "" : " (\(task.due))") + place(task.point)
         })
         text += list(isGerman ? "Offene Fragen" : "Open questions", questions.map { $0.text + place($0) })

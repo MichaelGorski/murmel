@@ -77,6 +77,13 @@ struct MurmelApp: App {
     let model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy would insert every dictation twice and work on the recording of the first one.
+        let copies = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        let start = NSRunningApplication.current.launchDate ?? .now
+        if let other = copies.first(where: { $0 != .current && ($0.launchDate ?? .distantPast) < start }) {
+            other.activate()
+            return NSApp.terminate(nil)
+        }
         if !Permission.missing.isEmpty { NSApp.activate() }
         Task { await model.start() }
     }
@@ -128,7 +135,7 @@ struct MenuContent: View {
                 }
             }
         } else {
-            Button("Finish Meeting") { Task { await model.meetings.stop() } }
+            Button("Finish Meeting") { model.meetings.stop() }
         }
         Button("Open Murmel") { show("main") }.keyboardShortcut("o")
         Divider()

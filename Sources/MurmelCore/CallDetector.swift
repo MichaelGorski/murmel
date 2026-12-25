@@ -40,6 +40,8 @@ public struct CallDetector: Sendable {
 
     private var candidates: [String: TimeInterval] = [:]
     private var call: (app: String, lastHeard: TimeInterval)?
+    /// The app in the call, if there is one.
+    public var app: String? { call?.app }
 
     public init() {}
 

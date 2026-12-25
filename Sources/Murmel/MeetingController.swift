@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import MurmelCore
+import Synchronization
 import os
 
 /// Records meetings, works on them afterwards and knows all of them.
@@ -24,15 +25,23 @@ import os
         var app: String?
         /// False until the Mac has played any sound. Then the permission may be missing.
         var hearsOthers = false
+        var cannotSave = false
+        /// Sources that are not recorded at the moment.
+        var losses: Set<String> = []
     }
 
     private(set) var entries: [Entry] = []
     var recording: Recording?
     private(set) var working: [URL: MeetingProcessor.Step] = [:]
+    /// Something went wrong that the meeting's own file could not record either.
     private(set) var problems: [URL: String] = [:]
     /// Counts up whenever the files of a meeting changed.
     private(set) var changes: [URL: Int] = [:]
     var selection: URL?
+    /// The app that is in a call right now, whether it is recorded or not.
+    var callApp: String?
+    /// Called when a part of a running recording is lost, because the window is usually hidden behind the call.
+    @ObservationIgnored var onLoss: (String) -> Void = { _ in }
 
     @ObservationIgnored private let engines: Engines
     @ObservationIgnored private let library: URL
@@ -54,8 +63,10 @@ import os
 
     func load() async {
         entries = await Task.detached { [library] in Meeting.all(in: library).compactMap(Entry.load) }.value
-        // After a crash or an error: whatever is missing is made now.
-        for entry in entries where entry.meeting.isUnfinished { finishWork(on: entry.meeting) }
+        // After a crash: whatever is missing is made now. What failed before waits for the user.
+        for entry in entries where entry.meeting.isUnfinished && entry.info.failure == nil && entry.meeting != recording?.meeting {
+            finishWork(on: entry.meeting)
+        }
     }
 
     func changed(_ meeting: Meeting) {
@@ -66,6 +77,15 @@ import os
             if let entry { entries.append(entry) }
             entries.sort { $0.info.start > $1.info.start }
         }
+    }
+
+    /// Changes the meeting's own file and shows the result.
+    private func update(_ meeting: Meeting, _ change: (inout MeetingInfo) -> Void) {
+        do { try meeting.update(change) } catch {
+            problems[meeting.folder] = error.localizedDescription
+            log.error("Meeting file: \(error.localizedDescription)")
+        }
+        changed(meeting)
     }
 
     func moveToTrash(_ meeting: Meeting) {
@@ -87,6 +107,7 @@ import os
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             return show(error: "Murmel may not use the microphone yet. Open “Permissions” in the menu.")
         }
+        let app = app ?? callApp
         let event = await MeetingCalendar.currentEvent()
         guard recording == nil else { return }
         var created: Meeting?
@@ -97,7 +118,8 @@ import os
             created = meeting
             let clock = AVAudioTime.seconds(forHostTime: mach_absolute_time())
             let me = try openTrack(.me, of: meeting, clock: clock), others = try openTrack(.others, of: meeting, clock: clock)
-            let microphone = Microphone(me), systemAudio = SystemAudio(others)
+            let microphone = Microphone(onProblem: { [weak self] in self?.report($0, "microphone") }, me)
+            let systemAudio = SystemAudio(onProblem: { [weak self] in self?.report($0, "sound of the Mac") }, others)
             try microphone.start()
             self.microphone = microphone
             recording = Recording(meeting: meeting, start: info.start, app: app)
@@ -108,7 +130,7 @@ import os
                 self.systemAudio = systemAudio
             } catch {
                 // The own side is worth recording even if the other one fails.
-                problems[meeting.folder] = error.localizedDescription
+                report(error.localizedDescription, "sound of the Mac")
             }
         } catch {
             closeTracks()
@@ -131,17 +153,19 @@ import os
             await captions.finish()
         }
         tracks.append((writer, captions, continuation, task))
+        let wasHeard = Mutex(track == .me)
         return { [weak self] samples, time in
             do {
                 continuation.yield((samples, try writer.append(samples, at: time)))
             } catch {
                 Task { @MainActor in self?.writingFailed(error) }
             }
-            if track == .others, samples.contains(where: { $0 != 0 }) {
-                Task { @MainActor in
-                    if self?.recording?.hearsOthers == false { self?.recording?.hearsOthers = true }
-                }
+            let isFirst = wasHeard.withLock { wasHeard in
+                if wasHeard || !samples.contains(where: { $0 != 0 }) { return false }
+                wasHeard = true
+                return true
             }
+            if isFirst { Task { @MainActor in self?.recording?.hearsOthers = true } }
         }
     }
 
@@ -154,9 +178,32 @@ import os
     }
 
     private func writingFailed(_ error: any Error) {
-        guard let meeting = recording?.meeting, problems[meeting.folder] == nil else { return }
-        problems[meeting.folder] = "The recording cannot be saved: \(error.localizedDescription)"
-        log.error("Recording: \(error.localizedDescription)")
+        guard recording?.cannotSave == false else { return }
+        recording?.cannotSave = true
+        warn("The recording could not be saved from \(recordingClock) on: \(error.localizedDescription)")
+    }
+
+    /// `problem` is nil when the source works again.
+    private func report(_ problem: String?, _ source: String) {
+        guard recording != nil else { return }
+        if let problem {
+            warn("The \(source) was not recorded from \(recordingClock) on. \(problem)")
+        } else if recording?.losses.contains(source) == true {
+            update(recording!.meeting) { $0.warning = ($0.warning.map { $0 + "\n" } ?? "") + "The \(source) was recorded again from \(self.recordingClock) on." }
+        }
+        if problem == nil { recording?.losses.remove(source) } else { recording?.losses.insert(source) }
+    }
+
+    /// Stays with the meeting, so that a gap can be explained later.
+    private func warn(_ text: String) {
+        guard let meeting = recording?.meeting else { return }
+        log.error("Recording: \(text)")
+        update(meeting) { $0.warning = ($0.warning.map { $0 + "\n" } ?? "") + text }
+        onLoss(text)
+    }
+
+    private var recordingClock: String {
+        Duration.seconds(Date.now.timeIntervalSince(recording?.start ?? .now)).formatted(.time(pattern: .hourMinuteSecond))
     }
 
     private func closeTracks() {
@@ -170,35 +217,34 @@ import os
         }
     }
 
-    func stop() async {
-        guard let meeting = recording?.meeting else { return }
+    func stop() {
+        guard let recording else { return }
         closeTracks()
-        for track in tracks { await track.task.value }
+        // The last captions are not needed any more; the final transcript replaces them.
+        for track in tracks { track.task.cancel() }
         tracks = []
-        recording = nil
-        if var info = meeting.info {
-            info.end = .now
-            try? meeting.save(info)
+        self.recording = nil
+        update(recording.meeting) {
+            $0.end = .now
+            if !recording.hearsOthers, recording.app != nil {
+                $0.warning = ($0.warning.map { $0 + "\n" } ?? "")
+                    + "Nothing was heard from the others. Allow Murmel under Screen & System Audio Recording in the System Settings."
+            }
         }
-        changed(meeting)
-        finishWork(on: meeting)
+        finishWork(on: recording.meeting)
     }
 
     /// Closes the files when the app quits. The rest happens at the next start.
     func stopForQuitting() {
         guard let meeting = recording?.meeting else { return }
         closeTracks()
-        if var info = meeting.info {
-            info.end = .now
-            try? meeting.save(info)
-        }
+        try? meeting.update { $0.end = .now }
     }
 
     // MARK: Work after the meeting
 
     /// Does what is still missing: transcript, sound file, summary.
     func finishWork(on meeting: Meeting) {
-        problems[meeting.folder] = nil
         work(on: meeting) { progress in
             if meeting.transcript == nil {
                 try await MeetingProcessor.transcribe(meeting, owner: Self.owner, progress: progress)
@@ -220,6 +266,8 @@ import os
     ) {
         guard working[meeting.folder] == nil else { return }
         working[meeting.folder] = .voices
+        problems[meeting.folder] = nil
+        update(meeting) { $0.failure = nil }
         let previous = lastJob
         lastJob = Task {
             await previous?.value
@@ -228,8 +276,9 @@ import os
                     try await job { step in Task { @MainActor in self.advance(meeting, to: step) } }
                 }.value
             } catch {
-                problems[meeting.folder] = error.localizedDescription
-                log.error("Meeting: \(error.localizedDescription, privacy: .public)")
+                // The message can contain the title of the meeting, so the system log keeps it private.
+                log.error("Meeting: \(error.localizedDescription)")
+                update(meeting) { $0.failure = error.localizedDescription }
             }
             working[meeting.folder] = nil
             changed(meeting)
