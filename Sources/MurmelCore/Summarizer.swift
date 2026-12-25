@@ -43,8 +43,14 @@ public enum Summarizer {
             request += "\n<notes>\n\(notes)\n</notes>\n"
         }
         request += "\n<transcript>\n\(lines)\n</transcript>"
-        let answer = try await engine.complete(
-            system: instructions(language: language(of: transcript)), user: request, maxTokens: 6000, grammar: summaryGrammar)
+        let system = instructions(language: language(of: transcript))
+        let answer: String
+        do {
+            answer = try await engine.complete(system: system, user: request, maxTokens: 6000, grammar: summaryGrammar())
+        } catch TextEngine.Failure.tooLong {
+            // Fewer topics and points always fit.
+            answer = try await engine.complete(system: system, user: request, maxTokens: 6000, grammar: summaryGrammar(topics: 8, points: 5))
+        }
         return checked(try JSON.decoder.decode(Answer.self, from: Data(answer.utf8)).summary, against: transcript)
     }
 
@@ -177,22 +183,24 @@ public enum Summarizer {
     }
 
     private static let basics = #"""
-        string ::= "\"" char* "\""
+        string ::= "\"" char{0,80} "\""
         text ::= "\"" char{3,600} "\""
         char ::= [^"\\\x00-\x1F] | "\\" ["\\/]
         number ::= [0-9]{1,5}
         """#
 
-    static let summaryGrammar = #"""
+    static func summaryGrammar(topics: Int = 15, points: Int = 12) -> String {
+        #"""
         root ::= "{\"title\": " text ", \"overview\": " overview ", \"topics\": " topics ", \"decisions\": " points ", \"tasks\": " tasks ", \"questions\": " points "}"
         overview ::= "\"" char{20,1200} "\""
-        points ::= "[]" | "[" point (", " point){0,24} "]"
+        points ::= "[]" | "[" point (", " point){0,\#(2 * points)} "]"
         point ::= "{\"text\": " text ", \"lines\": " lines "}"
-        tasks ::= "[]" | "[" task (", " task){0,24} "]"
+        tasks ::= "[]" | "[" task (", " task){0,\#(2 * points)} "]"
         task ::= "{\"person\": " string ", \"text\": " text ", \"due\": " string ", \"lines\": " lines "}"
-        topics ::= "[" topic (", " topic){0,14} "]"
-        topic ::= "{\"title\": " text ", \"points\": [" point (", " point){0,11} "]}"
+        topics ::= "[" topic (", " topic){0,\#(topics - 1)} "]"
+        topic ::= "{\"title\": " text ", \"points\": [" point (", " point){0,\#(points - 1)} "]}"
         lines ::= "[" number (", " number){0,3} "]"
 
         """# + basics
+    }
 }

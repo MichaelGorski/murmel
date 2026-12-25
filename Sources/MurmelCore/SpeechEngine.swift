@@ -53,11 +53,34 @@ public actor SpeechEngine {
             try Task.checkCancellation()
             let result = try await pipeline.transcribeLong(
                 audio: chunk.samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)
-            words += (result.wordTimings ?? []).map {
-                SpeechChunks.restore(Word($0.word, $0.startTime, $0.endTime), in: chunk)
-            }
+            let timed = (result.wordTimings ?? []).map { Word($0.word, $0.startTime, $0.endTime) }
+            words += Self.words(in: result.text, times: timed, length: Double(chunk.samples.count) / Double(Self.sampleRate))
+                .map { SpeechChunks.restore($0, in: chunk) }
             progress(Double(index + 1) / Double(chunks.count))
         }
         return words.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) }
+    }
+
+    /// The model gives no time for signs such as "€" and "%", and in rare cases for nothing at all. No word may get lost.
+    static func words(in text: String, times: [Word], length: TimeInterval) -> [Word] {
+        let parts = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !times.isEmpty else {
+            let step = length / Double(max(1, parts.count))
+            return parts.enumerated().map { Word($1, Double($0) * step, Double($0 + 1) * step) }
+        }
+        var result: [Word] = []
+        var next = 0
+        for part in parts {
+            let plain = Word(part, 0, 0).plain
+            if !plain.isEmpty, let match = times[next...].prefix(4).firstIndex(where: { $0.plain == plain }) {
+                result.append(Word(part, times[match].start, times[match].end))
+                next = match + 1
+            } else if let last = result.indices.last {
+                result[last].text += " " + part
+            } else {
+                result.append(Word(part, times[0].start, times[0].start))
+            }
+        }
+        return result
     }
 }

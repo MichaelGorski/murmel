@@ -14,11 +14,16 @@ public struct VoiceBook: Codable, Sendable, Equatable {
     static let threshold: Float = 0.72
     private static let printsPerVoice = 5
 
+    /// 1 for the same voice, about 0 for unrelated ones.
+    static func likeness(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).reduce(0) { $0 + $1.0 * $1.1 } }
+
     public init() {}
 
-    public static func load(from folder: URL = Folders.library) -> VoiceBook {
-        guard let data = try? Data(contentsOf: folder.appending(path: "voices.json")) else { return VoiceBook() }
-        return (try? JSON.decoder.decode(VoiceBook.self, from: data)) ?? VoiceBook()
+    /// Empty when there is no book yet. Throws when it cannot be read, so that nobody saves an empty one over it.
+    public static func load(from folder: URL = Folders.library) throws -> VoiceBook {
+        let file = folder.appending(path: "voices.json")
+        guard FileManager.default.fileExists(atPath: file.path) else { return VoiceBook() }
+        return try JSON.decoder.decode(VoiceBook.self, from: Data(contentsOf: file))
     }
 
     public func save(to folder: URL = Folders.library) throws {
@@ -27,6 +32,9 @@ public struct VoiceBook: Codable, Sendable, Equatable {
     }
 
     public mutating func learn(_ name: String, print: [Float]) {
+        // After a correction, the voice must not keep its wrong name.
+        for index in voices.indices { voices[index].prints.removeAll { $0 == print } }
+        voices.removeAll { $0.prints.isEmpty }
         if let index = voices.firstIndex(where: { $0.name == name }) {
             voices[index].prints = Array((voices[index].prints + [print]).suffix(Self.printsPerVoice))
         } else {
@@ -35,11 +43,11 @@ public struct VoiceBook: Codable, Sendable, Equatable {
     }
 
     /// Gives every voice at most one name and every name to at most one voice, the closest pairs first.
-    public func names(for prints: [Int: [Float]]) -> [Int: String] {
+    public func names(for prints: [Int: [Float]], except excluded: String? = nil) -> [Int: String] {
         var pairs: [(speaker: Int, name: String, likeness: Float)] = []
         for (speaker, print) in prints {
-            for voice in voices {
-                let likeness = voice.prints.map { zip($0, print).reduce(0) { $0 + $1.0 * $1.1 } }.max() ?? 0
+            for voice in voices where voice.name != excluded {
+                let likeness = voice.prints.map { Self.likeness($0, print) }.max() ?? 0
                 if likeness >= Self.threshold { pairs.append((speaker, voice.name, likeness)) }
             }
         }

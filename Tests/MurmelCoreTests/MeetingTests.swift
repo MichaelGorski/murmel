@@ -65,9 +65,39 @@ private func tone(_ seconds: Double) -> [Float] {
     book.learn("Anna", print: [1, 0, 0])
     book.learn("Jonas", print: [0, 1, 0])
     try book.save(to: folder)
-    let loaded = VoiceBook.load(from: folder)
+    let loaded = try VoiceBook.load(from: folder)
     #expect(loaded == book)
     #expect(loaded.names(for: [1: [0.9, 0.436, 0], 2: [0.99, 0.141, 0], 3: [0, 0, 1]]) == [2: "Anna"])
+    #expect(loaded.names(for: [1: [1, 0, 0]], except: "Anna").isEmpty)
+
+    // A corrected voice loses its wrong name.
+    book.learn("Petra", print: [1, 0, 0])
+    #expect(book.names(for: [1: [1, 0, 0]]) == [1: "Petra"])
+    #expect(book.voices.map(\.name) == ["Jonas", "Petra"])
+
+    try Data("{".utf8).write(to: folder.appending(path: "voices.json"))
+    #expect(throws: (any Error).self) { try VoiceBook.load(from: folder) }
+}
+
+@Test func whatTheUserTypesDuringTheSummaryWins() throws {
+    let library = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let meeting = try Meeting.create(MeetingInfo(title: "", start: .now), in: library)
+    let turns = [Turn(id: 1, speaker: 1, start: 0, end: 1, text: "Hallo"), Turn(id: 2, speaker: 2, start: 1, end: 2, text: "Moin")]
+    try meeting.save(Transcript(speakers: [Speaker(id: 1), Speaker(id: 2)], turns: turns))
+
+    // A name is entered while the model looks for names …
+    try meeting.rename(1, to: "Anna", library: library)
+    let guess = { NameGuess(name: $0, source: .introduction) }
+    let basis = try #require(try meeting.add(guesses: [Speaker(id: 1, guess: guess("Peter")), Speaker(id: 2, guess: guess("Jonas"))]))
+    #expect(basis.speakers == [Speaker(id: 1, name: "Anna"), Speaker(id: 2, guess: guess("Jonas"))])
+
+    // … and another one, with a title, while it writes the summary.
+    try meeting.rename(2, to: "Jan", library: library)
+    try meeting.update { $0.title = "Eigener Titel" }
+    try meeting.add(Summary(title: "Modell", overview: "Anna und Jonas sprechen."), writtenFrom: basis)
+    #expect(meeting.summary?.overview == "Anna und Jan sprechen.")
+    #expect(meeting.info?.title == "Eigener Titel")
 }
 
 @Test func soundIsStoredBeforeTheRawTracksGo() throws {
@@ -102,5 +132,5 @@ private func tone(_ seconds: Double) -> [Float] {
     #expect(meeting.transcript?.speakers == [Speaker(id: 1, name: "Petra")])
     #expect(meeting.summary?.overview == "Petra plant Petersilie.")
     #expect(meeting.summary?.tasks[0].person == "Petra")
-    #expect(VoiceBook.load(from: library).names(for: [4: [1, 0]]) == [4: "Petra"])
+    #expect(try VoiceBook.load(from: library).names(for: [4: [1, 0]]) == [4: "Petra"])
 }

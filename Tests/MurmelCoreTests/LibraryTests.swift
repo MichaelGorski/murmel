@@ -16,7 +16,7 @@ func temporaryFolder() -> URL {
     try log.add(first)
     let handle = try FileHandle(forWritingTo: folder.appending(path: "dictations.jsonl"))
     try handle.seekToEnd()
-    try handle.write(contentsOf: Data("{\"date\":\n".utf8))
+    try handle.write(contentsOf: Data("{\"date\":".utf8))
     try handle.close()
     try log.add(second)
     #expect(log.all() == [second, first])

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct Speaker: Codable, Sendable, Identifiable, Equatable {
     /// 0 is the user; the others follow in the order they first spoke.
@@ -81,6 +82,10 @@ public struct MeetingInfo: Codable, Sendable, Equatable {
     public let app: String?
     /// From the calendar event, offered as names for the speakers.
     public var attendees: [String]
+    /// What is missing in the recording, for example because the microphone was gone for a while.
+    public var warning: String?
+    /// Why the work after the meeting stopped. It is then repeated only when the user asks for it.
+    public var failure: String?
 
     public init(title: String, start: Date, end: Date? = nil, app: String? = nil, attendees: [String] = []) {
         self.title = title
@@ -168,13 +173,7 @@ public struct Meeting: Sendable, Identifiable, Hashable {
             .sorted { $0.start < $1.start }
     }
     public func add(live turn: Turn) throws {
-        let line = try JSON.line.encode(turn) + Data("\n".utf8)
-        guard let handle = try? FileHandle(forWritingTo: file("live.jsonl")) else {
-            return try line.write(to: file("live.jsonl"))
-        }
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: line)
+        try JSON.add(turn, to: file("live.jsonl"))
     }
 
     private var summaryNumbers: [Int] {
@@ -188,22 +187,65 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         try write(summary, to: "summaries/\((summaryNumbers.last ?? 0) + 1).json")
         try saveSummaryText(summary, transcript: transcript)
     }
+    /// The window and the work after a meeting change the same files. Each change reads, changes and writes in one go.
+    private static let changes = Mutex<Void>(())
+
+    public func update(_ change: (inout MeetingInfo) -> Void) throws {
+        try Self.changes.withLock { _ in
+            guard var info else { return }
+            change(&info)
+            try save(info)
+        }
+    }
+
+    /// Adds guesses for speakers who have neither a name nor a guess yet, and returns the transcript as it is now.
+    func add(guesses: [Speaker]) throws -> Transcript? {
+        try Self.changes.withLock { _ in
+            guard var transcript else { return nil }
+            for index in transcript.speakers.indices where transcript.speakers[index].name == nil && transcript.speakers[index].guess == nil {
+                transcript.speakers[index].guess = guesses.first { $0.id == transcript.speakers[index].id }?.guess
+            }
+            try save(transcript)
+            return transcript
+        }
+    }
+
+    /// Adds a summary that was written from `basis`. Names and a title that the user gave in the meantime win.
+    func add(_ summary: Summary, writtenFrom basis: Transcript) throws {
+        try Self.changes.withLock { _ in
+            let now = transcript ?? basis
+            var summary = summary
+            for speaker in basis.speakers {
+                guard let current = now.speakers.first(where: { $0.id == speaker.id }) else { continue }
+                let old = Summarizer.plainName(speaker), new = Summarizer.plainName(current)
+                if old != new { summary = summary.replacing(old, with: new) }
+            }
+            try add(summary, transcript: now)
+            if var info, info.title.isEmpty {
+                info.title = summary.title
+                try save(info)
+            }
+        }
+    }
+
     /// Gives a speaker a name, everywhere in this meeting and for the voices of later ones.
     public func rename(_ speaker: Int, to name: String, library: URL = Folders.library) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var transcript, let index = transcript.speakers.firstIndex(where: { $0.id == speaker }), !name.isEmpty else { return }
-        let old = Summarizer.plainName(transcript.speakers[index])
-        transcript.speakers[index].name = name
-        transcript.speakers[index].guess = nil
-        try save(transcript)
-        if let summary {
-            if old == name { try saveSummaryText(summary, transcript: transcript) }
-            else { try add(summary.replacing(old, with: name), transcript: transcript) }
-        }
-        if let print = voicePrints[speaker] {
-            var book = VoiceBook.load(from: library)
-            book.learn(name, print: print)
-            try book.save(to: library)
+        try Self.changes.withLock { _ in
+            guard var transcript, let index = transcript.speakers.firstIndex(where: { $0.id == speaker }), !name.isEmpty else { return }
+            let old = Summarizer.plainName(transcript.speakers[index])
+            transcript.speakers[index].name = name
+            transcript.speakers[index].guess = nil
+            try save(transcript)
+            if let summary {
+                if old == name { try saveSummaryText(summary, transcript: transcript) }
+                else { try add(summary.replacing(old, with: name), transcript: transcript) }
+            }
+            if let print = voicePrints[speaker] {
+                var book = try VoiceBook.load(from: library)
+                book.learn(name, print: print)
+                try book.save(to: library)
+            }
         }
     }
 

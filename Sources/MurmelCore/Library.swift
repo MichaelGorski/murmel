@@ -36,11 +36,7 @@ public struct DictationLog: Sendable {
 
     public func add(_ dictation: Dictation) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: JSON.line.encode(dictation) + Data("\n".utf8))
+        try JSON.add(dictation, to: file)
     }
 
     /// Newest first. A damaged line, for example after a power cut, is skipped.
@@ -72,6 +68,19 @@ public struct WordList: Sendable {
 }
 
 enum JSON {
+    /// Adds one line. If the last one was cut off, for example by a full disk, the new one still starts on its own line.
+    static func add(_ value: some Encodable, to file: URL) throws {
+        if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
+        let handle = try FileHandle(forUpdating: file)
+        defer { try? handle.close() }
+        var data = try line.encode(value) + Data("\n".utf8)
+        if try handle.seekToEnd() > 0 {
+            try handle.seek(toOffset: handle.offsetInFile - 1)
+            if try handle.read(upToCount: 1) != Data("\n".utf8) { data = Data("\n".utf8) + data }
+        }
+        try handle.write(contentsOf: data)
+    }
+
     static let line: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

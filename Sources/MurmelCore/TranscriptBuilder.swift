@@ -36,21 +36,28 @@ public enum TranscriptBuilder {
     /// A long monologue is cut at sentence ends, so that a summary can point to a place in it.
     static let longTurn: TimeInterval = 40
 
-    public static func build(me: [Word], others: [Word], spans: [SpeakerSpan]) -> Transcript {
-        let order = spans.sorted { $0.start < $1.start }.map(\.speaker)
-        var numbers: [Int: Int] = [:]
-        for speaker in order where numbers[speaker] == nil { numbers[speaker] = numbers.count + 1 }
+    /// `spans` says who speaks among the others. `room` says the same for the microphone when several people sit at it;
+    /// otherwise its words belong to the user, who is speaker 0. The rest is numbered in the order of the first words.
+    /// Also returns which speakers sit at the microphone.
+    static func build(
+        me: [Word], others: [Word], spans: [SpeakerSpan], room: [SpeakerSpan] = []
+    ) -> (transcript: Transcript, atMicrophone: Set<Int>) {
+        let user = -1, roomOffset = 1_000
+        let own = withoutEcho(me, of: others)
+        let ownSpeakers = room.isEmpty ? own.map { _ in user } : speakers(of: own, spans: room).map { roomOffset + ($0 ?? 0) }
+        let pieces = turns(zip(ownSpeakers, own)) + turns(zip(speakers(of: others, spans: spans).map { $0 ?? 0 }, others))
 
-        let own = withoutEcho(me, of: others).map { (0, $0) }
-        let named = zip(speakers(of: others, spans: spans).map { $0.flatMap { numbers[$0] } ?? 1 }, others)
-        let pieces = turns(own) + turns(Array(named))
+        var numbers = [user: 0]
         let turns = pieces.sorted { $0.start < $1.start }.enumerated().map { index, turn in
-            Turn(id: index + 1, speaker: turn.speaker, start: turn.start, end: turn.end, text: turn.text)
+            let number = numbers[turn.speaker] ?? numbers.count
+            numbers[turn.speaker] = number
+            return Turn(id: index + 1, speaker: number, start: turn.start, end: turn.end, text: turn.text)
         }
-        return Transcript(speakers: Set(turns.map(\.speaker)).sorted().map { Speaker(id: $0) }, turns: turns)
+        let transcript = Transcript(speakers: Set(turns.map(\.speaker)).sorted().map { Speaker(id: $0) }, turns: turns)
+        return (transcript, Set(numbers.filter { $0.key == user || $0.key >= roomOffset }.values))
     }
 
-    private static func turns(_ words: [(Int, Word)]) -> [Turn] {
+    private static func turns(_ words: some Sequence<(Int, Word)>) -> [Turn] {
         var result: [Turn] = []
         var open: [Word] = []
         var speaker = 0

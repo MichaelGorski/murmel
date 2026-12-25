@@ -11,11 +11,30 @@ private func say(_ text: String, at start: TimeInterval) -> [Word] {
     let me = say("Wie sieht es aus?", at: 0) + say("Prima, danke.", at: 6)
     let others = say("Gut soweit.", at: 2) + say("Ja, bei mir auch.", at: 3.2)
     let spans = [SpeakerSpan(speaker: 5, start: 2, end: 2.9), SpeakerSpan(speaker: 3, start: 3.1, end: 4.9)]
-    let transcript = TranscriptBuilder.build(me: me, others: others, spans: spans)
+    let (transcript, atMicrophone) = TranscriptBuilder.build(me: me, others: others, spans: spans)
+    #expect(atMicrophone == [0])
     #expect(transcript.turns.map(\.speaker) == [0, 1, 2, 0])
     #expect(transcript.turns.map(\.text) == ["Wie sieht es aus?", "Gut soweit.", "Ja, bei mir auch.", "Prima, danke."])
     #expect(transcript.turns.map(\.id) == [1, 2, 3, 4])
     #expect(transcript.speakers.map(\.label) == ["Me", "Speaker 1", "Speaker 2"])
+}
+
+@Test func peopleInOneRoomStaySeparate() {
+    let room = say("Hallo zusammen", at: 0) + say("Guten Morgen", at: 4)
+    let others = say("Hört man mich", at: 2)
+    let (transcript, atMicrophone) = TranscriptBuilder.build(
+        me: room, others: others, spans: [SpeakerSpan(speaker: 0, start: 2, end: 3.2)],
+        room: [SpeakerSpan(speaker: 0, start: 0, end: 1), SpeakerSpan(speaker: 1, start: 4, end: 5)])
+    #expect(transcript.turns.map(\.speaker) == [1, 2, 3])
+    #expect(atMicrophone.isSuperset(of: [1, 3]) && !atMicrophone.contains(2))
+}
+
+@Test func signsAndUntimedWordsStayInTheTranscript() {
+    let times = [Word("Das", 0, 0.2), Word("sind", 0.3, 0.5), Word("5", 0.6, 0.8), Word("mehr.", 1, 1.4)]
+    let words = SpeechEngine.words(in: "Das sind 5 % äh mehr.", times: times, length: 2)
+    #expect(words == [Word("Das", 0, 0.2), Word("sind", 0.3, 0.5), Word("5 % äh", 0.6, 0.8), Word("mehr.", 1, 1.4)])
+    #expect(SpeechEngine.words(in: "Ja, genau.", times: [], length: 2) == [Word("Ja,", 0, 1), Word("genau.", 1, 2)])
+    #expect(SpeechEngine.words(in: "", times: [], length: 2).isEmpty)
 }
 
 @Test func echoFromTheLoudspeakerIsDropped() {
@@ -38,7 +57,7 @@ private func say(_ text: String, at start: TimeInterval) -> [Word] {
 
 @Test func monologueIsCutAtSentenceEnds() {
     let words = say(Array(repeating: "Das ist ein Satz.", count: 60).joined(separator: " "), at: 0)
-    let turns = TranscriptBuilder.build(me: words, others: [], spans: []).turns
+    let turns = TranscriptBuilder.build(me: words, others: [], spans: []).transcript.turns
     #expect(turns.count == 3)
     #expect(turns.allSatisfy { $0.text.hasSuffix(".") })
 }
