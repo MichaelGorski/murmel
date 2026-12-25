@@ -149,14 +149,6 @@ struct MeetingView: View {
                 recording == nil ? "Nobody spoke" : "Listening…", systemImage: "waveform",
                 description: Text(recording == nil ? "" : "What is said appears here after a short pause."))
         } else {
-            HStack {
-                Text("Conversation").font(.headline)
-                Spacer()
-                CopyButton(title: "Copy Conversation", showsTitle: true) {
-                    (transcript ?? Transcript(speakers: [], turns: turns)).text
-                }
-            }
-            .padding(EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -173,6 +165,17 @@ struct MeetingView: View {
                         }
                     }
                     .padding(20)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Text("Conversation").font(.headline)
+                        Spacer()
+                        CopyButton(title: "Copy Conversation", showsTitle: true) {
+                            (transcript ?? Transcript(speakers: [], turns: turns)).text
+                        }
+                    }
+                    .padding(EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
+                    .background(.bar)
                 }
                 .onChange(of: target) { _, target in
                     if let target { withAnimation { proxy.scrollTo(target, anchor: .center) } }

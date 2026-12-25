@@ -19,7 +19,8 @@ public struct Dictation: Codable, Sendable, Identifiable, Equatable {
     public let text: String
 
     public init(date: Date, app: String?, raw: String, text: String) {
-        self.date = date
+        // The file keeps whole seconds, and the date is also what a project knows a dictation by.
+        self.date = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
         self.app = app
         self.raw = raw
         self.text = text
