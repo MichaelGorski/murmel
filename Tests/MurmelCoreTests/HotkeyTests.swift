@@ -20,6 +20,10 @@ private func actions(_ events: [(Hotkey.Event, TimeInterval)]) -> [Hotkey.Action
     #expect(actions([(.down, 0), (.otherKey, 0.1), (.up, 0.2)]) == [.start, .cancel, nil])
 }
 
+@Test func aKeyTouchedLaterDoesNotThrowTheDictationAway() {
+    #expect(actions([(.down, 0), (.otherKey, 5), (.up, 9)]) == [.start, nil, .finish])
+}
+
 @Test func typingDuringHandsFreeKeepsRecording() {
     let events: [(Hotkey.Event, TimeInterval)] = [
         (.down, 0), (.up, 0.1), (.otherKey, 1), (.down, 2), (.otherKey, 2.1), (.up, 2.2), (.down, 5), (.up, 5.1),

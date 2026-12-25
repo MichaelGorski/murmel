@@ -24,6 +24,8 @@ public struct Hotkey: Sendable {
 
     /// A press shorter than this is a tap.
     public static let tapLimit: TimeInterval = 0.3
+    /// A special character is typed within this time. Later, a touched key must not throw away what was said.
+    static let characterLimit: TimeInterval = 1
 
     public private(set) var state = State.idle
 
@@ -47,9 +49,11 @@ public struct Hotkey: Sendable {
         case (.holding, .up), (.holding, .down):  // a second press means that the release got lost
             state = .idle
             return .finish
-        case (.holding, .otherKey):
+        case (.holding(let since), .otherKey) where time - since < Self.characterLimit:
             state = .idle
             return .cancel
+        case (.holding, .otherKey):
+            return nil
 
         case (.handsFree, .down):
             state = .ending

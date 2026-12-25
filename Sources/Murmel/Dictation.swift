@@ -20,6 +20,9 @@ import os
     /// Dictations are written in the order they were spoken.
     private var lastJob: Task<Void, Never>?
     private var lastInsertion: (app: pid_t, time: TimeInterval)?
+    private var lastSpeech: TimeInterval = 0
+    /// A hands-free dictation ends by itself after this long without speech.
+    private static let silenceLimit: TimeInterval = 60
 
     init(engines: Engines, onAdded: @escaping (Dictation) -> Void) {
         self.engines = engines
@@ -43,8 +46,8 @@ import os
 
     private func start() {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            pill.show(.message("Murmel may not use the microphone yet"))
-            return
+            keys.reset()
+            return pill.show(.message("Murmel may not use the microphone yet"))
         }
         let take = Take()
         let microphone = Microphone { [weak self] samples, _ in
@@ -55,16 +58,24 @@ import os
         do {
             try microphone.start()
             current = (take, microphone)
+            lastSpeech = ProcessInfo.processInfo.systemUptime
             pill.show(.recording(handsFree: false), after: .milliseconds(180))
         } catch {
+            keys.reset()
             pill.show(.message(error.localizedDescription))
         }
     }
 
     private func show(level: Float) {
         pill.model.add(level: level)
-        if current != nil, keys.isHandsFree, pill.model.content == .recording(handsFree: false) {
-            pill.show(.recording(handsFree: true))
+        guard current != nil, keys.isHandsFree else { return }
+        if pill.model.content == .recording(handsFree: false) { pill.show(.recording(handsFree: true)) }
+        let now = ProcessInfo.processInfo.systemUptime
+        if level > 0.2 { lastSpeech = now }
+        // Forgotten, or started by a stray tap.
+        if now - lastSpeech > Self.silenceLimit {
+            keys.reset()
+            finish()
         }
     }
 
@@ -72,19 +83,20 @@ import os
         guard let (take, microphone) = current else { return }
         current = nil
         pill.show(.working)
+        let app = NSWorkspace.shared.frontmostApplication
         let previous = lastJob
         lastJob = Task {
             // The last buffer is still on its way, and people let go of the key a little early.
             try? await Task.sleep(for: .milliseconds(200))
             microphone.stop()
             await previous?.value
-            await write(take.samples.withLock { $0 })
+            await write(take.samples.withLock { $0 }, into: app)
         }
     }
 
-    private func write(_ samples: [Float]) async {
+    /// `app` was in front when the user stopped speaking.
+    private func write(_ samples: [Float], into app: NSRunningApplication?) async {
         guard Loudness.containsSpeech(samples) else { return hidePill() }
-        let app = NSWorkspace.shared.frontmostApplication
         let raw: String
         do {
             raw = try await engines.speech().transcribe(samples)
@@ -93,7 +105,11 @@ import os
             let kept = (try? RescuedAudio.save(samples)) != nil
             return pill.show(.message(kept ? "Not transcribed. The recording is saved." : "Not transcribed"))
         }
-        guard !raw.isEmpty else { return hidePill() }
+        guard !raw.isEmpty else {
+            // A cough is not worth a message, a sentence is.
+            guard samples.count > 3 * SpeechEngine.sampleRate, (try? RescuedAudio.save(samples)) != nil else { return hidePill() }
+            return pill.show(.message("No words recognised. The recording is saved."))
+        }
         var text = raw
         if let engine = try? await engines.cleanup() { text = await Cleanup.run(raw, words: WordList().words(), on: engine) }
 
@@ -103,6 +119,11 @@ import os
         }
         onAdded(entry)
 
+        // Working on a long text takes a moment. If the user is somewhere else by then, the text must not land there.
+        if NSWorkspace.shared.frontmostApplication != app {
+            TextInserter.copy(text)
+            return pill.show(.message("Copied. Press ⌘V"))
+        }
         if await TextInserter.insert(continues(in: app) ? " " + text : text) {
             hidePill()
         } else {

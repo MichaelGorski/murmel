@@ -33,9 +33,10 @@ final class Resampler: @unchecked Sendable {
         return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
     }
 
-    /// The average of all channels.
-    static func mixdown(_ list: UnsafePointer<AudioBufferList>) -> [Float] {
-        let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+    /// The average of all channels, or only of those in the last buffer.
+    static func mixdown(_ list: UnsafePointer<AudioBufferList>, onlyLast: Bool = false) -> [Float] {
+        let all = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+        let buffers = onlyLast ? all.suffix(1) : all[...]
         var mix: [Float] = []
         var channels: Float = 0
         for buffer in buffers {
@@ -52,6 +53,39 @@ final class Resampler: @unchecked Sendable {
     }
 }
 
+/// Opens a recording again after the device changed. A new device may need a moment, so this does not give up.
+@MainActor final class Reopening {
+    private let onProblem: @MainActor (String?) -> Void
+    private let pauses: [Duration]
+    private var task: Task<Void, Never>?
+
+    /// `onProblem` gets a message when the first attempts have failed and nil when the recording works again.
+    init(pauses: [Duration] = [.milliseconds(100), .milliseconds(400), .seconds(1), .seconds(3)], _ onProblem: @escaping @MainActor (String?) -> Void) {
+        self.pauses = pauses
+        self.onProblem = onProblem
+    }
+
+    func begin(_ open: @escaping @MainActor () throws -> Void) {
+        task?.cancel()
+        task = Task { [pauses, onProblem] in
+            var attempt = 0
+            while true {
+                try? await Task.sleep(for: attempt < pauses.count ? pauses[attempt] : pauses.last!)
+                if Task.isCancelled { return }
+                attempt += 1
+                do {
+                    try open()
+                    return onProblem(nil)
+                } catch {
+                    if attempt == pauses.count { onProblem(error.localizedDescription) }
+                }
+            }
+        }
+    }
+
+    func cancel() { task?.cancel() }
+}
+
 /// The current input device. Follows the user to another microphone while it runs.
 @MainActor public final class Microphone {
     public enum Failure: Error, LocalizedError {
@@ -62,28 +96,36 @@ final class Resampler: @unchecked Sendable {
     private let handler: SampleHandler
     private var engine: AVAudioEngine?
     private var observer: (any NSObjectProtocol)?
+    private let reopening: Reopening
 
-    public init(_ handler: @escaping SampleHandler) {
+    public init(onProblem: @escaping @MainActor (String?) -> Void = { _ in }, _ handler: @escaping SampleHandler) {
         self.handler = handler
+        reopening = Reopening(onProblem)
     }
 
     public func start() throws {
-        stop()
+        close()
         let engine = AVAudioEngine()
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.none }
         try Self.listen(to: engine.inputNode, format: format, handler: handler)
         try engine.start()
         self.engine = engine
-        // Posted when the device or its format changes; the engine has stopped by then.
+        // Posted when the device or its format changes; the engine has stopped by then. It must not be released before
+        // this block has returned, otherwise it can deadlock.
         observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
-            MainActor.assumeIsolated { try? self?.start() }
+            Task { @MainActor in self?.reopening.begin { try self?.start() } }
         }
     }
 
     public func stop() {
+        reopening.cancel()
+        close()
+    }
+
+    private func close() {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         engine?.inputNode.removeTap(onBus: 0)
@@ -95,7 +137,7 @@ final class Resampler: @unchecked Sendable {
     private nonisolated static func listen(to node: AVAudioInputNode, format: AVAudioFormat, handler: @escaping SampleHandler) throws {
         let resampler = Resampler(sampleRate: format.sampleRate)
         try node.installAudioTap(onBus: 0, bufferSize: 1024, format: format) { buffer, time in
-            let samples = resampler.convert(buffer.withUnsafeAudioBufferList(Resampler.mixdown))
+            let samples = resampler.convert(buffer.withUnsafeAudioBufferList { Resampler.mixdown($0) })
             if !samples.isEmpty { handler(samples, AVAudioTime.seconds(forHostTime: time.hostTime)) }
         }
     }
@@ -117,33 +159,43 @@ final class Resampler: @unchecked Sendable {
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var device = AudioObjectID(kAudioObjectUnknown)
     private var procedure: AudioDeviceIOProcID?
-    private var outputListener: AudioObjectPropertyListenerBlock?
+    private var listeners: [(object: AudioObjectID, selector: AudioObjectPropertySelector, block: AudioObjectPropertyListenerBlock)] = []
+    private let reopening: Reopening
 
-    public init(_ handler: @escaping SampleHandler) {
+    public init(onProblem: @escaping @MainActor (String?) -> Void = { _ in }, _ handler: @escaping SampleHandler) {
         self.handler = handler
+        reopening = Reopening(onProblem)
     }
 
     public func start() throws {
         try open()
-        // The recording hangs on the output device, so it has to be built again when headphones connect.
-        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                self?.close()
-                try? self?.open()
-            }
-        }
-        var address = CoreAudioObject.address(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectAddPropertyListenerBlock(CoreAudioObject.system.id, &address, .main, listener)
-        outputListener = listener
+        listen(to: CoreAudioObject.system.id, kAudioHardwarePropertyDefaultOutputDevice)
     }
 
     public func stop() {
-        if let outputListener {
-            var address = CoreAudioObject.address(kAudioHardwarePropertyDefaultOutputDevice)
-            AudioObjectRemovePropertyListenerBlock(CoreAudioObject.system.id, &address, .main, outputListener)
+        reopening.cancel()
+        for listener in listeners {
+            var address = CoreAudioObject.address(listener.selector)
+            AudioObjectRemovePropertyListenerBlock(listener.object, &address, .main, listener.block)
         }
-        outputListener = nil
+        listeners = []
         close()
+    }
+
+    /// The recording hangs on the output device and its sample rate. Both change when headphones connect or when their
+    /// microphone opens, and then it has to be built again.
+    private func listen(to object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
+        guard !listeners.contains(where: { $0.object == object && $0.selector == selector }) else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.reopening.begin {
+                    self?.close()
+                    try self?.open()
+                }
+            }
+        }
+        var address = CoreAudioObject.address(selector)
+        if AudioObjectAddPropertyListenerBlock(object, &address, .main, block) == noErr { listeners.append((object, selector, block)) }
     }
 
     private func open() throws {
@@ -157,11 +209,12 @@ final class Resampler: @unchecked Sendable {
                 let output: AudioObjectID = CoreAudioObject.system.value(kAudioHardwarePropertyDefaultOutputDevice),
                 let outputUID = CoreAudioObject(id: output).string(kAudioDevicePropertyDeviceUID)
             else { throw Failure.coreAudio("format", kAudioHardwareUnspecifiedError) }
+            listen(to: output, kAudioDevicePropertyNominalSampleRate)
 
             let settings: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "Murmel", kAudioAggregateDeviceUIDKey: UUID().uuidString,
                 kAudioAggregateDeviceMainSubDeviceKey: outputUID, kAudioAggregateDeviceIsPrivateKey: true,
-                kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: true,
+                kAudioAggregateDeviceIsStackedKey: false,
                 kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
                 kAudioAggregateDeviceTapListKey: [
                     [kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]
@@ -198,7 +251,8 @@ final class Resampler: @unchecked Sendable {
     ) -> OSStatus {
         let resampler = Resampler(sampleRate: rate)
         return AudioDeviceCreateIOProcIDWithBlock(&procedure, device, queue) { _, input, time, _, _ in
-            let samples = resampler.convert(Resampler.mixdown(input))
+            // The tap comes last. Before it stand the inputs of the output device, for example the microphone of a headset.
+            let samples = resampler.convert(Resampler.mixdown(input, onlyLast: true))
             if !samples.isEmpty { handler(samples, AVAudioTime.seconds(forHostTime: time.pointee.mHostTime)) }
         }
     }

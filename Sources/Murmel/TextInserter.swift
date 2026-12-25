@@ -10,8 +10,7 @@ import Carbon.HIToolbox
         // Reading the clipboard without this permission would show a macOS alert after every dictation.
         let previous = mayPaste && clipboard.accessBehavior == .alwaysAllow ? copy(of: clipboard) : nil
 
-        clipboard.clearContents()
-        clipboard.setString(text, forType: .string)
+        copy(text)
         guard mayPaste else { return false }
         if previous != nil {
             // Clipboard managers leave out entries with this mark (nspasteboard.org).
@@ -24,11 +23,17 @@ import Carbon.HIToolbox
             // The app in front reads the clipboard a moment later. There is no signal for when it is done.
             try? await Task.sleep(for: .milliseconds(500))
             if clipboard.changeCount == written {
-                clipboard.clearContents()
+                clipboard.prepareForNewContents(with: .currentHostOnly)
                 clipboard.writeObjects(previous)
             }
         }
         return true
+    }
+
+    /// Only for this Mac: the shared clipboard of macOS would offer the text to other devices of the user.
+    static func copy(_ text: String) {
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private static func copy(of clipboard: NSPasteboard) -> [NSPasteboardItem] {

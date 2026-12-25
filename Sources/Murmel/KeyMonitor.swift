@@ -32,6 +32,8 @@ import MurmelCore
             let tap = CGEvent.tapCreate(
                 tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask,
                 callback: { _, type, event, context in
+                    // Murmel's own ⌘V must not cancel the next dictation.
+                    if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return Unmanaged.passUnretained(event) }
                     let monitor = Unmanaged<KeyMonitor>.fromOpaque(context!).takeUnretainedValue()
                     let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
                     let flags = event.flags.rawValue
@@ -42,6 +44,13 @@ import MurmelCore
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         self.tap = tap
         return true
+    }
+
+    /// Forgets the running dictation, for example when it could not start.
+    func reset() {
+        hotkey = Hotkey()
+        releaseCheck?.invalidate()
+        setEscape(false)
     }
 
     private func received(_ type: CGEventType, code: CGKeyCode, flags: UInt64) {
