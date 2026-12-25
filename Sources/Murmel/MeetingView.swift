@@ -23,6 +23,8 @@ struct MeetingView: View {
     @State private var target: Int?
     @State private var player = Player()
     @FocusState private var isWriting: Bool
+    /// A new window selects its first text field, and the next key would replace the title. So the field comes later.
+    @State private var canEditTitle = false
 
     private var recording: MeetingController.Recording? {
         meetings.recording?.meeting == meeting ? meetings.recording : nil
@@ -51,10 +53,10 @@ struct MeetingView: View {
             if !Task.isCancelled { saveTitle() }
         }
         .onAppear {
-            // Without this, the title would be selected and the next key would replace it.
             Task {
-                NSApp.keyWindow?.makeFirstResponder(nil)
                 isWriting = recording != nil
+                try? await Task.sleep(for: .milliseconds(300))
+                canEditTitle = true
             }
         }
         .onDisappear {
@@ -68,11 +70,17 @@ struct MeetingView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField(info.displayTitle, text: $title)
-                .textFieldStyle(.plain)
-                .font(.title.weight(.semibold))
-                .onSubmit { saveTitle() }
-                .accessibilityLabel("Title")
+            Group {
+                if canEditTitle {
+                    TextField(info.displayTitle, text: $title)
+                        .textFieldStyle(.plain)
+                        .onSubmit { saveTitle() }
+                        .accessibilityLabel("Title")
+                } else {
+                    Text(info.displayTitle).lineLimit(1)
+                }
+            }
+            .font(.title.weight(.semibold))
             Text(subtitle).font(.callout).foregroundStyle(.secondary)
             if let recording { RecordingBar(recording: recording) { meetings.stop() }.padding(.top, 8) }
             if let step = meetings.working[meeting.folder] { WorkingBar(step: step).padding(.top, 8) }
