@@ -1,0 +1,59 @@
+{
+ "names": {
+  "Tom": "Tom",
+  "Priya": "Priya",
+  "Lena": "Lena"
+ },
+ "decisions": [
+  "fourth|4 March|March 4|4th",
+  "sixteenth|16 March|March 16|16th",
+  "dark mode"
+ ],
+ "notDecisions": [
+  "ninth|March 9|9th"
+ ],
+ "tasks": [
+  {
+   "person": "Lena",
+   "text": "phone|device",
+   "due": "tomorrow|25"
+  },
+  {
+   "person": "Lena",
+   "text": "Hartmann",
+   "due": "today|24"
+  },
+  {
+   "person": "Priya",
+   "text": "release notes",
+   "due": "third|March 3|3rd"
+  },
+  {
+   "person": "Tom",
+   "text": "tool|cheaper|reporting",
+   "due": "March|April|renew"
+  },
+  {
+   "person": "Tom",
+   "text": "test|fix",
+   "due": ""
+  }
+ ],
+ "questions": [
+  "review"
+ ],
+ "anywhere": [
+  "430",
+  "55",
+  "Hartmann",
+  "290",
+  "120",
+  "cache",
+  "six",
+  "four days"
+ ],
+ "never": [
+  "340",
+  "Michael.{0,30}release notes"
+ ]
+}

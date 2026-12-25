@@ -1,0 +1,195 @@
+{
+ "start": "2027-02-24T10:00:00+01:00",
+ "me": "Michael",
+ "notes": "crash fix date??\nHartmann",
+ "lines": [
+  [
+   "Michael",
+   "Okay, let's get going. This is the weekly for the mobile release. We have about half an hour."
+  ],
+  [
+   "Tom",
+   "Morning everyone, Tom here, I'm looking after the backend these days."
+  ],
+  [
+   "Priya",
+   "Hi, this is Priya from design."
+  ],
+  [
+   "Lena",
+   "And I'm Lena, I run support. Sorry, my camera is broken, so you only get my voice today."
+  ],
+  [
+   "Michael",
+   "No problem. First topic, the crash on older phones. Tom, where are we?"
+  ],
+  [
+   "Tom",
+   "So we had 340 crash reports last week. Actually no, let me check, 430. Sorry, I mixed that up. 430 reports, almost all of them on Android 12."
+  ],
+  [
+   "Lena",
+   "That matches what I see. We got 55 tickets about it, and two customers threatened to cancel, one of them is Hartmann Logistics."
+  ],
+  [
+   "Tom",
+   "The cause is the image cache. It keeps everything in memory. I have a fix, but it needs testing on real devices."
+  ],
+  [
+   "Michael",
+   "How long does testing take?"
+  ],
+  [
+   "Tom",
+   "Two days if I get the devices. I don't have an Android 12 phone here."
+  ],
+  [
+   "Lena",
+   "I have three old phones in the support drawer. I can bring them to you tomorrow."
+  ],
+  [
+   "Tom",
+   "Perfect, that would help a lot."
+  ],
+  [
+   "Michael",
+   "Great. So Lena brings the phones tomorrow and Tom tests. Then let's release on the ninth of March?"
+  ],
+  [
+   "Tom",
+   "The ninth works for me."
+  ],
+  [
+   "Priya",
+   "Fine with me too."
+  ],
+  [
+   "Michael",
+   "Good, release on the ninth. Next, the new onboarding. Priya?"
+  ],
+  [
+   "Priya",
+   "I tested the three-step version with eight people. Six of them finished it without help. With the old version it was only three of eight."
+  ],
+  [
+   "Lena",
+   "That is a big difference. People always get stuck at the permission screen."
+  ],
+  [
+   "Priya",
+   "Exactly, that's the step I removed. We now ask for permission only when it is needed."
+  ],
+  [
+   "Tom",
+   "I like it, but for the backend this means a new endpoint. That's about four days of work."
+  ],
+  [
+   "Michael",
+   "Can we do both, the crash fix and the onboarding, by the ninth?"
+  ],
+  [
+   "Tom",
+   "Honestly, no. If I do both, we slip. I would say the sixteenth."
+  ],
+  [
+   "Michael",
+   "Lena, can support live with one more week of crashes?"
+  ],
+  [
+   "Lena",
+   "Not really. Hartmann wants an answer this week. I'd rather ship the fix alone and early."
+  ],
+  [
+   "Michael",
+   "Okay, then we split it. Crash fix goes out alone, and as early as possible. Tom, when?"
+  ],
+  [
+   "Tom",
+   "If the phones come tomorrow, I can ship the fix on the fourth of March."
+  ],
+  [
+   "Michael",
+   "Then we do that. Crash fix on the fourth, onboarding on the sixteenth. Forget the ninth."
+  ],
+  [
+   "Priya",
+   "Agreed."
+  ],
+  [
+   "Lena",
+   "Agreed, and thank you. I'll write to Hartmann Logistics today and tell them about the fourth."
+  ],
+  [
+   "Michael",
+   "Please do. Who updates the release notes? I could do it."
+  ],
+  [
+   "Priya",
+   "You always forget them, Michael. Let me do it, I have the texts anyway."
+  ],
+  [
+   "Michael",
+   "Ha, fair. Okay, Priya does the release notes, by the third please."
+  ],
+  [
+   "Priya",
+   "By the third, sure."
+  ],
+  [
+   "Tom",
+   "One more thing. Our crash reporting tool costs 290 dollars a month now, and the contract renews in April. There's a cheaper one for 120. Should we switch?"
+  ],
+  [
+   "Michael",
+   "What would we lose?"
+  ],
+  [
+   "Tom",
+   "I don't know yet. I haven't tried it."
+  ],
+  [
+   "Lena",
+   "Please don't change it in the middle of this mess."
+  ],
+  [
+   "Michael",
+   "Let's not decide that today. Tom, can you try it out and tell us what you think? No rush, before the contract renews."
+  ],
+  [
+   "Tom",
+   "Sure, I'll have a look at it before the end of March."
+  ],
+  [
+   "Priya",
+   "Can I also ask, do we want the dark mode in this release? Somebody asked me again."
+  ],
+  [
+   "Michael",
+   "No, dark mode is off the table for this quarter. We said that already."
+  ],
+  [
+   "Priya",
+   "Good, I just wanted to hear it again. Maybe we should paint the office black instead."
+  ],
+  [
+   "Tom",
+   "I vote for that."
+  ],
+  [
+   "Michael",
+   "Do we know if the app store review will be slower because of the holidays in the first week of March?"
+  ],
+  [
+   "Lena",
+   "No idea."
+  ],
+  [
+   "Tom",
+   "Me neither. Last year it took five days once, but usually it's one."
+  ],
+  [
+   "Michael",
+   "Okay, we need to find that out, otherwise the fourth is at risk. Anything else? No? Then thanks, same time next week."
+  ]
+ ]
+}

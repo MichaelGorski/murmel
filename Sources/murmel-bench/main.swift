@@ -12,11 +12,15 @@ case ("meeting", 2), ("meeting", 3):
     try await benchMeeting(
         URL(filePath: arguments[1], directoryHint: .isDirectory),
         vbx: arguments.count == 3 ? URL(filePath: arguments[2], directoryHint: .isDirectory) : nil)
+case ("summary", 3...):
+    try await benchSummary(
+        URL(filePath: arguments[1]), arguments.dropFirst(2).map { URL(filePath: $0, directoryHint: .isDirectory) })
 default:
     print("""
         usage: murmel-bench audio <nano|large> <folder with .wav files and optional *.trans.txt references>
                murmel-bench text <cases.json>
                murmel-bench meeting <folder made by Tests/Fixtures/meeting/build.py> [folder with VBx models]
+               murmel-bench summary <model.gguf> <folder with script.json and facts.json>...
         """)
     exit(2)
 }

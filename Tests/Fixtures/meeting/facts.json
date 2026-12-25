@@ -1,0 +1,43 @@
+{
+ "names": {
+  "Anna": "Anna",
+  "Jonas": "Jonas",
+  "Petra": "Petra"
+ },
+ "decisions": [
+  "Buchung",
+  "16. Februar|sechzehnten Februar|sechzehnte Februar"
+ ],
+ "notDecisions": [
+  "1. Februar|ersten Februar"
+ ],
+ "tasks": [
+  {
+   "person": "Anna",
+   "text": "Text",
+   "due": "15. Januar|fünfzehnten Januar|15.01"
+  },
+  {
+   "person": "Jonas",
+   "text": "Testserver",
+   "due": "Freitag"
+  },
+  {
+   "person": "Michael",
+   "text": "Studio",
+   "due": "Montag"
+  }
+ ],
+ "questions": [
+  "Foto"
+ ],
+ "anywhere": [
+  "14.000|14000|vierzehntausend",
+  "2.000|2000|zweitausend",
+  "sechs|6 ",
+  "1.800|1800|achtzehnhundert",
+  "2.300|2300|zweitausenddreihundert",
+  "englisch",
+  "Dienstag"
+ ]
+}
