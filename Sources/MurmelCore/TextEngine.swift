@@ -152,6 +152,7 @@ public actor TextEngine {
         return piece.prefix(max(0, Int(count))).map(UInt8.init(bitPattern:))
     }
 
+    /// Chosen in docs/benchmarks.md.
     public static var summaryModel: URL {
         Folders.models.appending(path: "text/Qwen3.5-9B-Q4_K_M.gguf")
     }

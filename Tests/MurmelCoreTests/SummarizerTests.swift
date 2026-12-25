@@ -24,7 +24,7 @@ private let transcript = Transcript(
 }
 
 @Test(arguments: [
-    ("Budget 14,000 Euro in 6 Tagen", nil), ("Start am 16. Februar", nil), ("Budget 15.000 Euro", ["15000"]), ("Am 3. Mai", ["3", "Mai"]),
+    ("Budget 14,000 Euro in 6 Tagen", nil), ("Start am 16. Februar", nil), ("Um 6:00 Uhr", nil), ("Budget 15.000 Euro", ["15000"]), ("Am 3. Mai", ["3", "Mai"]),
 ] as [(String, [String]?)])
 func inventedNumbersAreMarked(text: String, doubtful: [String]?) {
     let summary = Summary(title: "T", overview: "O", decisions: [.init(text: text, turns: [1])])
@@ -39,13 +39,14 @@ func inventedNumbersAreMarked(text: String, doubtful: [String]?) {
     let summary = Summary(
         title: "Start", overview: "Beschlossen am Montag, 14.000 Euro.",
         tasks: [
-            .init(person: "Anna", due: "Freitag", point: .init(text: "Sich melden", turns: [21])),
+            .init(person: "Anna", due: "Freitag.", point: .init(text: "Sich melden", turns: [21])),
             .init(person: "Anna", due: "Freitag", point: .init(text: "Sich melden", turns: [10])),
         ],
         topics: [.init(title: "Geld", points: [.init(text: "14.000 Euro", turns: [2]), .init(text: "14.000 Euro", turns: [15])])])
     let checked = Summarizer.checked(summary, against: long)
     #expect(checked.doubtful == ["Montag"])
     #expect(checked.tasks.map(\.point.doubtful) == [nil, ["Freitag"]])
+    #expect(checked.tasks[0].due == "Freitag")
     #expect(checked.topics[0].points.map(\.doubtful) == [nil, ["14000"]])
 }
 

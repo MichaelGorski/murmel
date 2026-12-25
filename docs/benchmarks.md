@@ -34,3 +34,33 @@ Inside Murmel (`murmel-bench text Tests/Fixtures/cleanup-cases.json`), with the 
 ## Murmel's speech engine on this Mac (M3 Max)
 
 Nano through `murmel-bench audio nano`, 12 read recordings from FLEURS (6 German, 6 English, 4 to 18 s): 8 errors in 254 words, 0.11 to 0.20 s per recording, 220 MB peak memory. Loading takes 0.2 s; only the very first start took 16 s, while macOS prepared the model.
+
+The large model through `murmel-bench audio large`, same recordings: 6 errors in 254 words, 0.9 to 1.1 s per recording. Its very first start takes about a minute.
+
+## Meetings
+
+`murmel-bench meeting <folder>` with the German test meeting (Tests/Fixtures/meeting: four macOS voices, 23 turns, 133 s, two tracks), through the same steps as in the app:
+
+| Seating | Speakers found | Turns | Words wrong or with the wrong person |
+|---|---:|---:|---:|
+| Call: one person here, three remote | 4 of 4 | 23 of 23 | 17/268 |
+| Three in this room, one remote | 4 of 4 | 23 of 23 | 17/268 |
+| All four in one room, one microphone | 4 of 4 | 20 of 23 | 43/268 |
+
+Most of the 17 are other spellings of numbers ("12.000" for "zwölftausend") and one name ("Peter" for "Petra"). Speaker separation was also tried with VBx: 22 turns and 25/268, so Nemotron 3 stayed. Voice prints of the same voice reach 0.95 or more, of different voices 0.63 or less; from 0.72 on Murmel offers a name as a guess.
+
+A meeting of one hour (the test meeting 27 times) in the signed app: transcript 3 min 13 s, summary 65 s, peak memory footprint 1.8 GB, sound file 11 MB instead of 115 MB, still exactly three voices on that track.
+
+These are synthetic voices without background noise. Real calls will be harder.
+
+## Summary model
+
+`murmel-bench summary <model> Tests/Fixtures/meeting Tests/Fixtures/meeting-en`: a German and a longer English conversation with known facts (names, decisions, tasks, open questions, numbers, and proposals that were withdrawn).
+
+| Model | German | English | Time | File |
+|---|---:|---:|---:|---:|
+| **Qwen3.5 9B, Q4_K_M** | 17/17 | 21/23 | 23 s, 37 s | 5.7 GB |
+| Qwen3.5 4B, Q4_K_M | 17/17 | 21/23 | 21 s, 31 s | 3.0 GB |
+| Gemma 4 26B A4B, QAT Q4_0 | 12/17 | 13/23 | 11 s, 9 s | 14.4 GB |
+
+Gemma writes well but leaves out whole subjects; asked expressly for completeness it reaches 14/17 and 16/23. The 9B model finds as many of the known facts as the 4B model, but it reports the decision against dark mode, which the 4B model misses, and more detail (38 points instead of 30 in the English meeting). No model invented a number in these runs.

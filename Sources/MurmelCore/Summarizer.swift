@@ -109,7 +109,7 @@ public enum Summarizer {
         result.tasks = summary.tasks.compactMap { task in
             check(task.point, due: task.due).map {
                 let exists = names.contains(task.person) || contains(everything, task.person)
-                return Summary.Task(person: exists ? task.person : "", due: task.due, point: $0)
+                return Summary.Task(person: exists ? task.person : "", due: task.due.trimmingCharacters(in: .whitespaces.union(["."])), point: $0)
             }
         }
         result.topics = summary.topics.compactMap { topic in
@@ -155,7 +155,7 @@ public enum Summarizer {
     static func numbers(in text: String) -> Set<String> {
         Set(text.matches(of: /\d+(?:[.,]\d+)*/).map { match in
             match.output.replacing(/[.,](?=\d{3}(?:\D|$))/, with: "")
-        }.map(String.init))
+        }.map(String.init)).subtracting(["00"])  // "10:00" is "zehn Uhr"
     }
 
     private static func isSpelledOut(_ number: String, in words: Set<String>) -> Bool {
