@@ -1,5 +1,5 @@
 #!/bin/bash
-# Downloads the models Murmel reads from disk. The app itself has no network access. Safe to run again: it resumes.
+# Downloads the models Murmel reads from disk. The app itself has no network access. Safe to run again: finished files are skipped.
 set -euo pipefail
 export HF_HUB_DISABLE_TELEMETRY=1
 models="$HOME/Library/Application Support/Murmel/Models"
