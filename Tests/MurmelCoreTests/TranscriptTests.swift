@@ -19,6 +19,13 @@ private func say(_ text: String, at start: TimeInterval) -> [Word] {
     #expect(transcript.speakers.map(\.label) == ["Me", "Speaker 1", "Speaker 2"])
 }
 
+@Test func thinkingInTheMiddleOfASentenceDoesNotSplitIt() {
+    let me = say("mit einem ganz einfachen", at: 0) + say("Schlüssel.", at: 5) + say("Dann", at: 9) + say("weiter", at: 14)
+    #expect(TranscriptBuilder.build(me: me, others: [], spans: []).transcript.turns.map(\.text) == ["mit einem ganz einfachen Schlüssel.", "Dann weiter"])
+    let between = TranscriptBuilder.build(me: me, others: say("Mhm", at: 3), spans: []).transcript
+    #expect(between.turns.map(\.text) == ["mit einem ganz einfachen", "Mhm", "Schlüssel.", "Dann weiter"])
+}
+
 @Test func peopleInOneRoomStaySeparate() {
     let room = say("Hallo zusammen", at: 0) + say("Guten Morgen", at: 4)
     let others = say("Hört man mich", at: 2)

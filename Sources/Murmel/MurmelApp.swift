@@ -153,10 +153,7 @@ struct MenuContent: View {
         if !model.dictations.isEmpty {
             Section("Copy again") {
                 ForEach(model.dictations.prefix(5)) { dictation in
-                    Button(dictation.text.count > 48 ? dictation.text.prefix(47) + "…" : dictation.text) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(dictation.text, forType: .string)
-                    }
+                    Button(dictation.text.count > 48 ? dictation.text.prefix(47) + "…" : dictation.text) { RichText(dictation.text).copy() }
                 }
             }
             Divider()

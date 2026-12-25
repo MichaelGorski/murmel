@@ -33,6 +33,8 @@ public struct SpeakerSpan: Sendable, Equatable {
 public enum TranscriptBuilder {
     /// A longer pause starts a new turn.
     static let pause: TimeInterval = 1.5
+    /// So long may a pause in the middle of a sentence be.
+    static let thinking: TimeInterval = 10
     /// A long monologue is cut at sentence ends, so that a summary can point to a place in it.
     static let longTurn: TimeInterval = 40
 
@@ -48,7 +50,7 @@ public enum TranscriptBuilder {
         let pieces = turns(zip(ownSpeakers, own)) + turns(zip(speakers(of: others, spans: spans).map { $0 ?? 0 }, others))
 
         var numbers = [user: 0]
-        let turns = pieces.sorted { $0.start < $1.start }.enumerated().map { index, turn in
+        let turns = joined(pieces.sorted { $0.start < $1.start }).enumerated().map { index, turn in
             let number = numbers[turn.speaker] ?? numbers.count
             numbers[turn.speaker] = number
             return Turn(id: index + 1, speaker: number, start: turn.start, end: turn.end, text: turn.text)
@@ -56,6 +58,17 @@ public enum TranscriptBuilder {
         let transcript = Transcript(speakers: Set(turns.map(\.speaker)).sorted().map { Speaker(id: $0) }, turns: turns)
         return (transcript, Set(numbers.filter { $0.key == user || $0.key >= roomOffset }.values))
     }
+
+    /// Somebody who thinks in the middle of a sentence has not finished it, unless another one speaks in the meantime.
+    private static func joined(_ turns: [Turn]) -> [Turn] {
+        turns.reduce(into: []) { result, turn in
+            guard let last = result.last, last.speaker == turn.speaker, turn.start - last.end < thinking, !endsSentence(last.text)
+            else { return result.append(turn) }
+            result[result.count - 1] = Turn(id: 0, speaker: last.speaker, start: last.start, end: turn.end, text: "\(last.text) \(turn.text)")
+        }
+    }
+
+    private static func endsSentence(_ text: String) -> Bool { text.last.map { ".!?…".contains($0) } ?? false }
 
     private static func turns(_ words: some Sequence<(Int, Word)>) -> [Turn] {
         var result: [Turn] = []
@@ -69,8 +82,7 @@ public enum TranscriptBuilder {
         }
         for (who, word) in words {
             if let last = open.last {
-                let sentenceEnded = last.text.last.map { ".!?…".contains($0) } ?? false
-                let isLong = sentenceEnded && last.end - open[0].start > longTurn
+                let isLong = endsSentence(last.text) && last.end - open[0].start > longTurn
                 if who != speaker || word.start - last.end > pause || isLong { close() }
             }
             speaker = who

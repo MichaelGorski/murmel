@@ -111,16 +111,25 @@ struct MeetingView: View {
     // MARK: Notes and summary
 
     @ViewBuilder private var front: some View {
-        if summary != nil {
-            Picker("Show", selection: $page) {
-                ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
+        HStack {
+            if summary != nil {
+                Picker("Show", selection: $page) {
+                    ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            Spacer()
+            if page == .summary, let summary {
+                CopyButton(title: "Copy Summary", showsTitle: true) { summary.text(transcript ?? .empty) }
+            } else if !notes.isEmpty {
+                CopyButton(title: "Copy Notes", showsTitle: true) { RichText(notes) }
+            }
         }
+        .frame(maxWidth: SummaryView.width)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 8)
         if page == .summary, let summary {
             SummaryView(summary: summary, transcript: transcript) {
                 showsConversation = true
@@ -140,6 +149,14 @@ struct MeetingView: View {
                 recording == nil ? "Nobody spoke" : "Listening…", systemImage: "waveform",
                 description: Text(recording == nil ? "" : "What is said appears here after a short pause."))
         } else {
+            HStack {
+                Text("Conversation").font(.headline)
+                Spacer()
+                CopyButton(title: "Copy Conversation", showsTitle: true) {
+                    (transcript ?? Transcript(speakers: [], turns: turns)).text
+                }
+            }
+            .padding(EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -172,10 +189,6 @@ struct MeetingView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu("More", systemImage: "ellipsis.circle") {
-                Button("Copy Summary") { copy(summary?.markdown(transcript ?? Transcript(speakers: [], turns: []))) }
-                    .disabled(summary == nil)
-                Button("Copy Transcript") { copy(transcript?.markdown) }.disabled(transcript == nil)
-                Divider()
                 Button("Summarize Again") {
                     saveNotes()
                     meetings.summarizeAgain(meeting)
@@ -190,12 +203,6 @@ struct MeetingView: View {
             Button("Conversation", systemImage: "sidebar.trailing") { showsConversation.toggle() }
                 .help("Show or hide the conversation")
         }
-    }
-
-    private func copy(_ text: String?) {
-        guard let text else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     // MARK: Files
@@ -314,6 +321,8 @@ private struct NotesEditor: View {
 }
 
 struct SummaryView: View {
+    static let width: CGFloat = 760
+
     let summary: Summary
     let transcript: Transcript?
     /// Shows the place in the conversation.
@@ -324,44 +333,29 @@ struct SummaryView: View {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(summary.overview).lineSpacing(4).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .copyable { RichText(summary.overview) }
                     if let doubtful = summary.doubtful { DoubtLabel(facts: doubtful, place: "in the conversation") }
                     if let transcript, !transcript.unconfirmed.isEmpty {
                         Text("Not confirmed yet: \(transcript.unconfirmed.formatted()). Click a name in the conversation to confirm it.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                section(summary.isGerman ? "Entscheidungen" : "Decisions", summary.decisions) { Text($0.text) }
-                section(summary.isGerman ? "Aufgaben" : "Tasks", summary.tasks, point: \.point) { task in
-                    let who = task.person.isEmpty ? Text("") : Text("\(Text(transcript?.marked(task.person) ?? task.person).bold())  ")
-                    let due = task.due.isEmpty ? Text("") : Text("  \(task.due)").foregroundStyle(.secondary)
-                    return Text("\(who)\(task.point.text)\(due)")
-                }
-                section(summary.isGerman ? "Offene Fragen" : "Open questions", summary.questions) { Text($0.text) }
-                ForEach(summary.topics, id: \.title) { topic in
-                    section(topic.title, topic.points) { Text($0.text) }
+                ForEach(summary.sections(transcript ?? .empty)) { section in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(section.title).font(.headline).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .copyable("Copy Section") { section.text }
+                        ForEach(section.items.indices, id: \.self) { index in
+                            PointView(item: section.items[index], transcript: transcript, show: show)
+                        }
+                    }
                 }
             }
             .font(.system(size: 14))
             .padding(EdgeInsets(top: 4, leading: 24, bottom: 32, trailing: 24))
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: Self.width + 48, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func section(_ title: String, _ points: [Summary.Point], text: @escaping (Summary.Point) -> Text) -> some View {
-        section(title, points, point: \.self, text: text)
-    }
-
-    @ViewBuilder private func section<Item>(
-        _ title: String, _ items: [Item], point: KeyPath<Item, Summary.Point>, text: @escaping (Item) -> Text
-    ) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
-                ForEach(items.indices, id: \.self) { index in
-                    PointView(text: text(items[index]), point: items[index][keyPath: point], transcript: transcript, show: show)
-                }
-            }
         }
     }
 }
@@ -377,27 +371,34 @@ private struct DoubtLabel: View {
 }
 
 private struct PointView: View {
-    let text: Text
-    let point: Summary.Point
+    let item: Summary.Section.Item
     let transcript: Transcript?
     let show: (Int) -> Void
+
+    private var text: Text {
+        let person = item.person.isEmpty ? Text("") : Text("\(Text(item.person).bold())  ")
+        let due = item.due.isEmpty ? Text("") : Text("  \(item.due)").foregroundStyle(.secondary)
+        return Text("\(person)\(item.point.text)\(due)")
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("•").foregroundStyle(.tertiary)
             VStack(alignment: .leading, spacing: 3) {
                 text.lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                if let doubtful = point.doubtful {
+                if let doubtful = item.point.doubtful {
                     DoubtLabel(facts: doubtful, place: "at this place")
                 }
             }
             Spacer(minLength: 12)
-            if let turn = transcript?.turns.first(where: { $0.id == point.turns.first }) {
+            if let turn = transcript?.turns.first(where: { $0.id == item.point.turns.first }) {
                 Button(turn.clock) { show(turn.id) }
                     .buttonStyle(.plain).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .help("Show in the conversation")
             }
         }
+        // Alone, a point is a sentence and not a list.
+        .copyable { RichText([item.person.isEmpty ? .paragraph(item.point.text) : .paragraph(lead: item.person, item.point.text)]) }
     }
 }
 
@@ -437,6 +438,8 @@ private struct TurnView: View {
                 }
             }
             Text(turn.text).lineSpacing(3).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .copyable { RichText(turn.text) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)

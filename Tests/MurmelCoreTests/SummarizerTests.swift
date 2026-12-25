@@ -63,3 +63,11 @@ func inventedNumbersAreMarked(text: String, doubtful: [String]?) {
     let english = Transcript(speakers: [], turns: [Turn(id: 1, speaker: 0, start: 0, end: 1, text: "Let us ship the new release on Monday.")])
     #expect(Summarizer.language(of: english) == "English")
 }
+
+@Test func aNameReplacesAPronounOnlyWhenNothingElseChanges() {
+    #expect(Summarizer.hasPronoun("Jonas sagt, er kommt.") && Summarizer.hasPronoun("Tom said he has a fix."))
+    #expect(!Summarizer.hasPronoun("Der Termin steht. The theme is there."))
+    #expect(Summarizer.says("Jonas sagt, Jonas schätzt 6 Tage.", theSameAs: "Jonas sagt, er schätzt 6 Tage."))
+    #expect(!Summarizer.says("Jonas sagt, Jonas schätzt 8 Tage.", theSameAs: "Jonas sagt, er schätzt 6 Tage."))
+    #expect(!Summarizer.says("Jonas kommt.", theSameAs: "Jonas sagt, er schätzt den Aufwand für die Buchung auf sechs Tage."))
+}

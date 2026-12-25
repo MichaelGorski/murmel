@@ -51,7 +51,43 @@ public enum Summarizer {
             // Fewer topics and points always fit.
             answer = try await engine.complete(system: system, user: request, maxTokens: 6000, grammar: summaryGrammar(topics: 8, points: 5))
         }
-        return checked(try JSON.decoder.decode(Answer.self, from: Data(answer.utf8)).summary, against: transcript)
+        let summary = checked(try JSON.decoder.decode(Answer.self, from: Data(answer.utf8)).summary, against: transcript)
+        return await withNames(summary, on: engine)
+    }
+
+    // MARK: Names instead of pronouns
+
+    /// The model likes to guess "er" or "she" from a name. Nobody said which one is right, so those sentences get the
+    /// name instead. What cannot be changed safely stays.
+    private static func withNames(_ summary: Summary, on engine: TextEngine) async -> Summary {
+        var texts: [String] = []
+        _ = summary.mapTexts { if hasPronoun($0) { texts.append($0) }; return $0 }
+        guard !texts.isEmpty, let list = try? JSON.line.encode(texts) else { return summary }
+        let answer = try? await engine.complete(
+            system: """
+                You get a list of texts. Replace each pronoun that stands for one person (er, sie, ihm, ihn, ihr, he, she, him, \
+                her, his) by the name of that person, for example "Kim sagt, er kommt" by "Kim sagt, Kim kommt" and "Kim said \
+                she has a plan" by "Kim said Kim has a plan". Leave a pronoun that stands for a thing or for several people. \
+                Change nothing else and keep the language. Answer with the list of all texts in the same order.
+                """,
+            user: String(decoding: list, as: UTF8.self), maxTokens: 4000,
+            grammar: #"root ::= "[" "# + texts.map { _ in "long" }.joined(separator: #" ", " "#) + #" "]""# + "\nlong ::= \"\\\"\" char{3,1300} \"\\\"\"\n" + basics)
+        guard let answer, let changed = try? JSON.decoder.decode([String].self, from: Data(answer.utf8)), changed.count == texts.count
+        else { return summary }
+        let pairs = Dictionary(zip(texts, changed), uniquingKeysWith: { first, _ in first })
+        return summary.mapTexts { text in pairs[text].flatMap { says($0, theSameAs: text) ? $0 : nil } ?? text }
+    }
+
+    static func hasPronoun(_ text: String) -> Bool {
+        !Set(WordErrors.words(text)).isDisjoint(with: ["er", "sie", "ihm", "ihn", "ihr", "he", "she", "him", "his", "her"])
+    }
+
+    /// True when `text` differs from `old` only by a few words and by no number.
+    static func says(_ text: String, theSameAs old: String) -> Bool {
+        let new = WordErrors.words(text), before = WordErrors.words(old)
+        let kept = Set(new).intersection(before).count, added = Set(new).subtracting(before).count
+        return numbers(in: text) == numbers(in: old) && new.count <= before.count + before.count / 2 + 2
+            && Double(kept) >= 0.75 * Double(Set(before).count) && added <= max(2, before.count / 6)
     }
 
     static func plainName(_ speaker: Speaker) -> String {
@@ -72,7 +108,8 @@ public enum Summarizer {
         without the person and the date.
         questions: what was asked and still not answered or decided at the end of the meeting.
         topics: the subjects in the order they came up, each with the facts, numbers, reasons and opinions that somebody \
-        who was not there needs. Name who said what where it matters. Leave out small talk and do not repeat the lists above.
+        who was not there needs. Name who said what where it matters. Leave out small talk and do not repeat the lists above: \
+        there is never a topic for next steps, tasks or open questions.
         lines: for every entry the numbers of the one to four transcript lines that prove it.
 
         The notes, if there are any, were written by one participant during the meeting. Cover what they mention first and \

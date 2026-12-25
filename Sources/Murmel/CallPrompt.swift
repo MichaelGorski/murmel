@@ -92,10 +92,7 @@ enum Consent {
         May I have our conversation transcribed for my notes? Everything stays on my computer.
         """
 
-    @MainActor static func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(question, forType: .string)
-    }
+    @MainActor static func copy() { RichText(question).copy() }
 }
 
 struct Prompt {

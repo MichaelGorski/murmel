@@ -62,11 +62,16 @@ public struct Summary: Codable, Sendable, Equatable {
             text.replacingOccurrences(
                 of: pattern, with: NSRegularExpression.escapedTemplate(for: new), options: .regularExpression)
         }
-        func change(_ point: Point) -> Point { Point(text: change(point.text), turns: point.turns, doubtful: point.doubtful) }
+        return mapTexts(change)
+    }
+
+    /// The same summary with every text changed.
+    func mapTexts(_ change: (String) -> String) -> Summary {
+        func changed(_ point: Point) -> Point { Point(text: change(point.text), turns: point.turns, doubtful: point.doubtful) }
         var result = Summary(
-            title: change(title), overview: change(overview), decisions: decisions.map(change),
-            tasks: tasks.map { Task(person: change($0.person), due: $0.due, point: change($0.point)) },
-            questions: questions.map(change), topics: topics.map { Topic(title: change($0.title), points: $0.points.map(change)) })
+            title: change(title), overview: change(overview), decisions: decisions.map(changed),
+            tasks: tasks.map { Task(person: change($0.person), due: $0.due, point: changed($0.point)) },
+            questions: questions.map(changed), topics: topics.map { Topic(title: change($0.title), points: $0.points.map(changed)) })
         result.doubtful = doubtful
         return result
     }
@@ -82,20 +87,17 @@ public struct Summary: Codable, Sendable, Equatable {
             let clocks = point.turns.compactMap { id in transcript.turns.first { $0.id == id }?.clock }
             return clocks.isEmpty ? "" : " [\(clocks.joined(separator: ", "))]"
         }
-        func list(_ title: String, _ lines: [String]) -> String {
-            lines.isEmpty ? "" : "\n## \(title)\n\n" + lines.map { "- \($0)\n" }.joined()
-        }
         var text = "# \(title)\n\n\(overview)\n"
         if !transcript.unconfirmed.isEmpty {
             text += "\n\(isGerman ? "Noch nicht bestätigte Namen" : "Names not confirmed yet"): \(transcript.unconfirmed.joined(separator: ", "))\n"
         }
-        text += list(isGerman ? "Entscheidungen" : "Decisions", decisions.map { $0.text + place($0) })
-        text += list(isGerman ? "Aufgaben" : "Tasks", tasks.map { task in
-            let who = task.person.isEmpty ? "" : "**\(transcript.marked(task.person)):** "
-            return who + task.point.text + (task.due.isEmpty ? "" : " (\(task.due))") + place(task.point)
-        })
-        text += list(isGerman ? "Offene Fragen" : "Open questions", questions.map { $0.text + place($0) })
-        for topic in topics { text += list(topic.title, topic.points.map { $0.text + place($0) }) }
+        for section in sections(transcript) {
+            text += "\n## \(section.title)\n\n"
+            for item in section.items {
+                text += "- " + (item.person.isEmpty ? "" : "**\(item.person):** ") + item.point.text
+                    + (item.due.isEmpty ? "" : " (\(item.due))") + place(item.point) + "\n"
+            }
+        }
         return text
     }
 }

@@ -66,6 +66,8 @@ public struct Transcript: Codable, Sendable, Equatable {
         self.turns = turns
     }
 
+    public static let empty = Transcript(speakers: [], turns: [])
+
     public func label(_ speaker: Int) -> String {
         speakers.first { $0.id == speaker }?.label ?? Speaker(id: speaker).label
     }
@@ -275,7 +277,7 @@ public struct Meeting: Sendable, Identifiable, Hashable {
     /// Title, notes, transcript and summary in one searchable text.
     public var searchText: String {
         let spoken = transcript?.turns ?? liveTurns
-        return [info?.title ?? "", notes, summary.map { $0.markdown(transcript ?? Transcript(speakers: [], turns: [])) } ?? ""]
+        return [info?.title ?? "", notes, summary.map { $0.markdown(transcript ?? .empty) } ?? ""]
             .joined(separator: "\n") + "\n" + spoken.map(\.text).joined(separator: "\n")
     }
 }

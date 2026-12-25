@@ -143,10 +143,7 @@ private struct DictationRow: View {
                 if dictation.raw != dictation.text {
                     Button(showsOriginal ? "Show Cleaned Text" : "Show Original") { showsOriginal.toggle() }
                 }
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(showsOriginal ? dictation.raw : dictation.text, forType: .string)
-                }
+                CopyButton(showsTitle: true) { RichText(showsOriginal ? dictation.raw : dictation.text) }
             }
             .font(.caption)
             .buttonStyle(.link)
