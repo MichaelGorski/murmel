@@ -8,12 +8,17 @@ import SwiftUI
     private let openWindow: () -> Void
     private var detector = CallDetector()
     private let panel = PromptPanel()
+    /// Its own panel, because a warning must not replace the question whether to finish.
+    private let warnings = PromptPanel(below: 130)
+    private var toldAboutSilence: Meeting?
+    /// Nobody speaking for this long at the beginning of a call may also mean that macOS delivers no sound.
+    private static let silence: TimeInterval = 60
 
     init(meetings: MeetingController, openWindow: @escaping () -> Void) {
         self.meetings = meetings
         self.openWindow = openWindow
-        meetings.onLoss = { [panel] text in
-            panel.show(
+        meetings.onLoss = { [warnings] text in
+            warnings.show(
                 Prompt(title: "A part of the meeting is not recorded", detail: text, action: "Open Murmel", second: nil, dismiss: "OK"),
                 for: .seconds(120), action: openWindow)
         }
@@ -29,14 +34,15 @@ import SwiftUI
             case .ended(let app): ended(app)
             case nil: break
             }
+            warnAboutSilence()
             try? await Task.sleep(for: .seconds(2))
         }
     }
 
     private func began(_ app: String) {
-        // The question whether to finish is out of date, for example when a call came back.
-        panel.close()
         if let recording = meetings.recording {
+            // The call came back, so the question whether to finish is out of date.
+            if recording.app == app { panel.close() }
             // Somebody who starts the recording first and then joins the call means this call.
             if recording.app == nil, Date.now.timeIntervalSince(recording.start) < 300 { meetings.recording?.app = app }
             return
@@ -53,6 +59,19 @@ import SwiftUI
                 openWindow()
             }
         }
+    }
+
+    private func warnAboutSilence() {
+        guard let recording = meetings.recording, recording.app != nil, !recording.hearsOthers, toldAboutSilence != recording.meeting,
+            Date.now.timeIntervalSince(recording.start) > Self.silence
+        else { return }
+        toldAboutSilence = recording.meeting
+        warnings.show(
+            Prompt(
+                title: "Nothing heard from the others yet",
+                detail: "If somebody is already speaking, allow Murmel under Screen & System Audio Recording.", action: "Open Settings",
+                second: nil, dismiss: "OK"),
+            for: .seconds(60), action: Permission.openSystemAudioSettings)
     }
 
     private func ended(_ app: String) {
@@ -122,6 +141,9 @@ struct PromptView: View {
 @MainActor final class PromptPanel {
     private var panel: NSPanel?
     private var timer: Task<Void, Never>?
+    private let offset: CGFloat
+
+    init(below offset: CGFloat = 0) { self.offset = offset }
 
     func show(_ prompt: Prompt, for time: Duration, actsAtTheEnd: Bool = false, action: @escaping () -> Void) {
         close()
@@ -143,7 +165,7 @@ struct PromptView: View {
         let size = host.fittingSize
         if let screen = NSScreen.main?.visibleFrame {
             panel.setFrame(
-                NSRect(x: screen.maxX - size.width - 8, y: screen.maxY - size.height - 8, width: size.width, height: size.height), display: true)
+                NSRect(x: screen.maxX - size.width - 8, y: screen.maxY - size.height - 8 - offset, width: size.width, height: size.height), display: true)
         }
         panel.orderFrontRegardless()
         self.panel = panel

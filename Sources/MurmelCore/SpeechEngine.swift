@@ -54,11 +54,13 @@ public actor SpeechEngine {
             let result = try await pipeline.transcribeLong(
                 audio: chunk.samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)
             let timed = (result.wordTimings ?? []).map { Word($0.word, $0.startTime, $0.endTime) }
-            words += Self.words(in: result.text, times: timed, length: Double(chunk.samples.count) / Double(Self.sampleRate))
+            let found = Self.words(in: result.text, times: timed, length: Double(chunk.samples.count) / Double(Self.sampleRate))
                 .map { SpeechChunks.restore($0, in: chunk) }
+            // Estimated times can fall into a pause, so they say nothing about invented words.
+            words += timed.isEmpty ? found : found.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) }
             progress(Double(index + 1) / Double(chunks.count))
         }
-        return words.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) }
+        return words
     }
 
     /// The model gives no time for signs such as "€" and "%", and in rare cases for nothing at all. No word may get lost.

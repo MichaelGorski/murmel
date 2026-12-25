@@ -47,26 +47,29 @@ enum Permission: CaseIterable, Identifiable {
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
             } else {
-                openSettings("Privacy_Microphone")
+                Self.openSettings("Privacy_Microphone")
             }
         case .keyboard:
-            if !CGRequestListenEventAccess() { openSettings("Privacy_ListenEvent") }
+            if !CGRequestListenEventAccess() { Self.openSettings("Privacy_ListenEvent") }
         case .insertion:
-            if !CGRequestPostEventAccess() { openSettings("Privacy_Accessibility") }
+            if !CGRequestPostEventAccess() { Self.openSettings("Privacy_Accessibility") }
         case .clipboard:
             // macOS lists an app under this setting only after it has read the clipboard once.
             _ = NSPasteboard.general.string(forType: .string)
-            openSettings("Privacy_Pasteboard")
+            Self.openSettings("Privacy_Pasteboard")
         case .calendar:
             if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
                 _ = try? await EKEventStore().requestFullAccessToEvents()
             } else {
-                openSettings("Privacy_Calendars")
+                Self.openSettings("Privacy_Calendars")
             }
         }
     }
 
-    private func openSettings(_ pane: String) {
+    /// macOS asks for this one itself at the first meeting and offers no way to look it up.
+    static func openSystemAudioSettings() { openSettings("Privacy_ScreenCapture") }
+
+    private static func openSettings(_ pane: String) {
         NSWorkspace.shared.open(
             URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)")!)
     }

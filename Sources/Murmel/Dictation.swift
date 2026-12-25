@@ -75,15 +75,16 @@ import os
         // Forgotten, or started by a stray tap.
         if now - lastSpeech > Self.silenceLimit {
             keys.reset()
-            finish()
+            finish(isForgotten: true)
         }
     }
 
-    private func finish() {
+    private func finish(isForgotten: Bool = false) {
         guard let (take, microphone) = current else { return }
         current = nil
         pill.show(.working)
-        let app = NSWorkspace.shared.frontmostApplication
+        // After a minute of silence nobody knows any more where the text belongs. Then it is only copied.
+        let app = isForgotten ? nil : NSWorkspace.shared.frontmostApplication
         let previous = lastJob
         lastJob = Task {
             // The last buffer is still on its way, and people let go of the key a little early.
@@ -120,7 +121,7 @@ import os
         onAdded(entry)
 
         // Working on a long text takes a moment. If the user is somewhere else by then, the text must not land there.
-        if NSWorkspace.shared.frontmostApplication != app {
+        if app == nil || NSWorkspace.shared.frontmostApplication != app {
             TextInserter.copy(text)
             return pill.show(.message("Copied. Press ⌘V"))
         }

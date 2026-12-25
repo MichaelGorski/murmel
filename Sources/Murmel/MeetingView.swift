@@ -260,10 +260,7 @@ private struct RecordingBar: View {
                 if !recording.hearsOthers, recording.app != nil, time > 20 {
                     HStack {
                         Text("No sound from the others yet. Murmel may need the permission “System Audio Recording”.")
-                        Button("Open Settings") {
-                            NSWorkspace.shared.open(
-                                URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture")!)
-                        }
+                        Button("Open Settings", action: Permission.openSystemAudioSettings)
                         .buttonStyle(.link)
                     }
                     .font(.callout).foregroundStyle(.secondary)

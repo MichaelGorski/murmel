@@ -28,7 +28,8 @@ public enum MeetingProcessor {
             progress(.transcript(share + $0 * (1 - share)))
         }
         let isRoom = try await hearsSeveralVoices(
-            in: me, words: TranscriptBuilder.withoutEcho(myWords, of: otherWords), spans: mySpans, with: speakers)
+            in: me, words: TranscriptBuilder.withoutEcho(myWords, of: otherWords), spans: mySpans, hasRemoteSpeech: !otherWords.isEmpty,
+            with: speakers)
         var (transcript, atMicrophone) = TranscriptBuilder.build(
             me: myWords, others: otherWords, spans: spans, room: isRoom ? mySpans : [])
 
@@ -56,14 +57,16 @@ public enum MeetingProcessor {
     /// True when several people sit at this microphone. One person alone must never be split in two, so every voice needs
     /// a fair share of the words and has to sound clearly different.
     private static func hearsSeveralVoices(
-        in samples: [Float], words: [Word], spans: [SpeakerSpan], with engine: SpeakerEngine
+        in samples: [Float], words: [Word], spans: [SpeakerSpan], hasRemoteSpeech: Bool, with engine: SpeakerEngine
     ) async throws -> Bool {
+        // Without headphones, a few words of the others always remain in the microphone. That is not a second person here.
+        let share = hasRemoteSpeech ? 0.15 : 0.05
         let transcript = TranscriptBuilder.build(me: words, others: [], spans: [], room: spans).transcript
         var prints: [[Float]] = []
         for speaker in transcript.speakers {
             let turns = transcript.turns.filter { $0.speaker == speaker.id }
             let count = turns.reduce(0) { $0 + WordErrors.words($1.text).count }
-            guard count >= 10, count * 20 >= words.count, let print = try await engine.voicePrint(samples, turns: turns) else { continue }
+            guard count >= 10, Double(count) >= share * Double(words.count), let print = try await engine.voicePrint(samples, turns: turns) else { continue }
             if !prints.contains(where: { VoiceBook.likeness($0, print) >= VoiceBook.threshold }) { prints.append(print) }
         }
         return prints.count > 1

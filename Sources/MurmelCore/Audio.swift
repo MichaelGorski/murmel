@@ -168,7 +168,10 @@ final class Resampler: @unchecked Sendable {
     }
 
     public func start() throws {
-        try open()
+        do { try open() } catch {
+            stop()
+            throw error
+        }
         listen(to: CoreAudioObject.system.id, kAudioHardwarePropertyDefaultOutputDevice)
     }
 
