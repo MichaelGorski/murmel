@@ -53,6 +53,20 @@ public struct Summary: Codable, Sendable, Equatable {
         self.topics = topics
     }
 
+    /// Puts another name for a person, as a whole word.
+    func replacing(_ old: String, with new: String) -> Summary {
+        let pattern = "(?<![\\p{L}\\p{N}])\(NSRegularExpression.escapedPattern(for: old))(?![\\p{L}\\p{N}])"
+        func change(_ text: String) -> String {
+            text.replacingOccurrences(
+                of: pattern, with: NSRegularExpression.escapedTemplate(for: new), options: .regularExpression)
+        }
+        func change(_ point: Point) -> Point { Point(text: change(point.text), turns: point.turns, doubtful: point.doubtful) }
+        return Summary(
+            title: change(title), overview: change(overview), decisions: decisions.map(change),
+            tasks: tasks.map { Task(person: change($0.person), due: $0.due, point: change($0.point)) },
+            questions: questions.map(change), topics: topics.map { Topic(title: change($0.title), points: $0.points.map(change)) })
+    }
+
     /// The headings follow the language of the summary.
     public var isGerman: Bool {
         let words = Set(WordErrors.words(overview))

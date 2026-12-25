@@ -158,6 +158,10 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         try Data(transcript.markdown.utf8).write(to: file("transcript.md"), options: .atomic)
     }
 
+    /// The voices of this meeting, kept so that a name given later can be learned.
+    public var voicePrints: [Int: [Float]] { read("voices.json") ?? [:] }
+    func save(voicePrints: [Int: [Float]]) throws { try JSON.line.encode(voicePrints).write(to: file("voices.json"), options: .atomic) }
+
     public var liveTurns: [Turn] {
         guard let data = try? Data(contentsOf: file("live.jsonl")) else { return [] }
         return data.split(separator: UInt8(ascii: "\n")).compactMap { try? JSON.decoder.decode(Turn.self, from: $0) }
@@ -184,6 +188,25 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         try write(summary, to: "summaries/\((summaryNumbers.last ?? 0) + 1).json")
         try saveSummaryText(summary, transcript: transcript)
     }
+    /// Gives a speaker a name, everywhere in this meeting and for the voices of later ones.
+    public func rename(_ speaker: Int, to name: String, library: URL = Folders.library) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var transcript, let index = transcript.speakers.firstIndex(where: { $0.id == speaker }), !name.isEmpty else { return }
+        let old = Summarizer.plainName(transcript.speakers[index])
+        transcript.speakers[index].name = name
+        transcript.speakers[index].guess = nil
+        try save(transcript)
+        if let summary {
+            if old == name { try saveSummaryText(summary, transcript: transcript) }
+            else { try add(summary.replacing(old, with: name), transcript: transcript) }
+        }
+        if let print = voicePrints[speaker] {
+            var book = VoiceBook.load(from: library)
+            book.learn(name, print: print)
+            try book.save(to: library)
+        }
+    }
+
     /// Writes `summary.md` again, for example after a speaker got a name.
     public func saveSummaryText(_ summary: Summary, transcript: Transcript) throws {
         try Data(summary.markdown(transcript).utf8).write(to: file("summary.md"), options: .atomic)
