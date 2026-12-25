@@ -28,10 +28,12 @@ import os
         meetings = MeetingController(engines: engines, library: library)
     }
 
+    func requestWindow() { windowRequests += 1 }
+
     func start() async {
         dictations = await Task.detached { DictationLog().all() }.value
         await meetings.load()
-        let calls = CallWatcher(meetings: meetings) { [weak self] in self?.windowRequests += 1 }
+        let calls = CallWatcher(meetings: meetings) { [weak self] in self?.requestWindow() }
         self.calls = calls
         Task { await calls.run() }
         dictation = DictationController(engines: engines) { [weak self] in self?.dictations.insert($0, at: 0) }
@@ -77,6 +79,12 @@ struct MurmelApp: App {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !Permission.missing.isEmpty { NSApp.activate() }
         Task { await model.start() }
+    }
+
+    /// Opening the running app again, for example with Spotlight, shows the main window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        model.requestWindow()
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

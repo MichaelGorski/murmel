@@ -3,14 +3,17 @@ import Foundation
 import MurmelCore
 
 /// `Murmel --check < speech.pcm` proves inside the sandbox that the models run and that the network does not.
+/// With `--check-meeting`, the samples are the other side of a call and go through everything that follows a meeting.
 /// Reads 16 kHz mono 16 bit samples and exits with 1 when something is wrong.
-enum SelfCheck {
-    static func run() async -> Never {
-        var failed = false
-        func report(_ name: String, _ ok: Bool, _ detail: String) {
-            print("\(ok ? "ok  " : "FAIL") \(name): \(detail)")
-            if !ok { failed = true }
-        }
+@MainActor enum SelfCheck {
+    private static var failed = false
+
+    private static func report(_ name: String, _ ok: Bool, _ detail: String) {
+        print("\(ok ? "ok  " : "FAIL") \(name): \(detail)")
+        if !ok { failed = true }
+    }
+
+    static func run(meeting: Bool) async -> Never {
 
         let isSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
         report("sandbox", isSandboxed, isSandboxed ? "on" : "off")
@@ -19,21 +22,56 @@ enum SelfCheck {
             report("network, \(name)", code == EPERM, code == 0 ? "connected" : String(cString: strerror(code)))
         }
         do {
-            let engines = Engines()
-            let start = ContinuousClock.now
-            try await engines.warmUp()
-            report("models", true, "ready after \(ContinuousClock.now - start)")
-            let samples = WaveFile.samples(pcm: FileHandle.standardInput.readDataToEndOfFile())
-            if !samples.isEmpty {
-                let start = ContinuousClock.now
-                let raw = try await engines.speech().transcribe(samples)
-                let text = await Cleanup.run(raw, on: try await engines.cleanup())
-                report("dictation", !text.isEmpty, "\(ContinuousClock.now - start) \(raw) -> \(text)")
-            }
+            let sound = FileHandle.standardInput.readDataToEndOfFile()
+            if meeting { try await checkMeeting(sound) } else { try await checkDictation(sound) }
         } catch {
             report("models", false, error.localizedDescription)
         }
         exit(failed ? 1 : 0)
+    }
+
+    private static func checkDictation(_ sound: Data) async throws {
+        let engines = Engines()
+        var start = ContinuousClock.now
+        try await engines.warmUp()
+        report("models", true, "ready after \(ContinuousClock.now - start)")
+        guard !sound.isEmpty else { return }
+        start = .now
+        let raw = try await engines.speech().transcribe(WaveFile.samples(pcm: sound))
+        let text = await Cleanup.run(raw, on: try await engines.cleanup())
+        report("dictation", !text.isEmpty, "\(ContinuousClock.now - start) \(raw) -> \(text)")
+    }
+
+    private static func checkMeeting(_ sound: Data) async throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "check-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: library) }
+        func record() throws -> Meeting {
+            let meeting = try Meeting.create(MeetingInfo(title: "", start: .now, end: .now), in: library)
+            try sound.write(to: meeting.recording(.others))
+            return meeting
+        }
+
+        let first = try record()
+        var start = ContinuousClock.now
+        try await MeetingProcessor.transcribe(first, owner: "Me", library: library) { _ in }
+        let speakers = first.transcript?.speakers ?? []
+        report("transcript", !speakers.isEmpty, "\(ContinuousClock.now - start), \(speakers.count) speakers, \(first.transcript?.turns.count ?? 0) turns")
+
+        try MeetingProcessor.storeSound(first, keep: true) { _ in }
+        let size = (try? first.audio.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        report("sound", size > 0 && !first.needsTranscript, "\(size / 1000) kB instead of \(sound.count / 1000) kB")
+
+        // A voice that got a name is recognised in the next meeting.
+        try first.rename(speakers.first?.id ?? 1, to: "Known Voice", library: library)
+        let second = try record()
+        try await MeetingProcessor.transcribe(second, owner: "Me", library: library) { _ in }
+        let guesses = second.transcript?.speakers.compactMap { $0.guess?.source == .voice ? $0.guess?.name : nil } ?? []
+        report("known voice", guesses == ["Known Voice"], guesses.formatted())
+
+        start = .now
+        try await MeetingProcessor.summarize(first) { _ in }
+        report("summary", first.summary != nil, "\(ContinuousClock.now - start), title: \(first.info?.title ?? "")")
+        if let transcript = first.transcript, let summary = first.summary { print(summary.markdown(transcript)) }
     }
 
     /// 0 when the connection was possible, otherwise the error number.

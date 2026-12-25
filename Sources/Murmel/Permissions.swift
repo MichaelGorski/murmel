@@ -81,6 +81,7 @@ struct PermissionsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Murmel needs three permissions").font(.title2.weight(.semibold))
             Text("Everything stays on this Mac: macOS blocks every network connection of this app.")
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
                 ForEach(Permission.allCases) { permission in
@@ -103,6 +104,7 @@ struct PermissionsView: View {
                 }
             }
             Text("Then hold the right Option key, speak, and release it. Tap it once to speak hands-free. Esc cancels. For your first meeting, macOS asks once more for the sound of the Mac.")
+                .fixedSize(horizontal: false, vertical: true)
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(24)

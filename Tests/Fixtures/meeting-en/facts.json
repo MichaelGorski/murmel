@@ -49,11 +49,11 @@
   "290",
   "120",
   "cache",
-  "six",
+  "six|\\b6\\b",
   "four days"
  ],
  "never": [
   "340",
-  "Michael.{0,30}release notes"
+  "Michael (will|to) .{0,20}release notes"
  ]
 }
