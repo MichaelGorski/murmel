@@ -123,7 +123,7 @@ struct MeetingView: View {
             }
             Spacer()
             if page == .summary, let summary {
-                CopyButton(title: "Copy Summary", showsTitle: true) { summary.text(transcript ?? .empty) }
+                CopyButton(title: "Copy Summary", showsTitle: true) { summary.text(transcript ?? .empty, title: title) }
             } else if !notes.isEmpty {
                 CopyButton(title: "Copy Notes", showsTitle: true) { RichText(notes) }
             }

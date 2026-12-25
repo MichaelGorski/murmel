@@ -274,6 +274,13 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         needsTranscript || (summary == nil && transcript.map { !$0.turns.isEmpty } ?? false)
     }
 
+    /// The best there is to copy: the summary, otherwise the notes and what was said.
+    public var text: RichText {
+        let title = info?.title ?? "", transcript = transcript ?? Transcript(speakers: [], turns: liveTurns)
+        if let summary { return summary.text(transcript, title: title) }
+        return RichText((title.isEmpty ? [] : [.title(title)]) + (notes.isEmpty ? [] : [.paragraph(notes)]) + transcript.text.blocks)
+    }
+
     /// Title, notes, transcript and summary in one searchable text.
     public var searchText: String {
         let spoken = transcript?.turns ?? liveTurns

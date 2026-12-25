@@ -86,8 +86,9 @@ extension Summary {
     }
 
     /// Everything, without the places in the conversation: those help only next to it.
-    public func text(_ transcript: Transcript) -> RichText {
-        RichText([.title(title), .paragraph(overview)] + sections(transcript).flatMap(\.text.blocks))
+    /// `title` is the one the user gave the meeting, if any.
+    public func text(_ transcript: Transcript, title: String = "") -> RichText {
+        RichText([.title(title.isEmpty ? self.title : title), .paragraph(overview)] + sections(transcript).flatMap(\.text.blocks))
     }
 }
 

@@ -66,8 +66,12 @@ public struct Project: Sendable, Identifiable, Equatable {
 public struct ProjectStore: Sendable {
     public enum Failure: Error, LocalizedError {
         case unreadable(String)
+        case containsItself(String)
         public var errorDescription: String? {
-            switch self { case .unreadable(let name): "The project “\(name)” cannot be read. Its file project.json is damaged." }
+            switch self {
+            case .unreadable(let name): "The project “\(name)” cannot be read. Its file project.json is damaged."
+            case .containsItself(let name): "“\(name)” contains the project itself, so it cannot be put into it."
+            }
         }
     }
 
@@ -79,9 +83,32 @@ public struct ProjectStore: Sendable {
 
     /// In the order of their names.
     public func all() -> [Project] {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return folders.compactMap { try? project(in: $0) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var seen: Set<UUID> = []
+        return folders().compactMap { folder in
+            guard var info = try? info(in: folder) else { return nil }
+            // Somebody duplicated the folder in the Finder. The copy becomes a project of its own; the entries stay where they were.
+            if !seen.insert(info.id).inserted {
+                info = .init(id: UUID(), color: info.color, items: [])
+                guard (try? save(info, in: folder)) != nil else { return nil }
+            }
+            return Self.project(info, in: folder)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The names of projects that exist but cannot be read.
+    public func damaged() -> [String] { folders().filter { (try? info(in: $0)) == nil }.map(\.lastPathComponent) }
+
+    /// The folders with a `project.json`, in the order they came here.
+    private func folders() -> [URL] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
+        return folders.filter { FileManager.default.fileExists(atPath: $0.appending(path: Self.info).path) }
+            .map { ($0, Self.added($0)) }
+            .sorted { ($0.1, $0.0.path.count) < ($1.1, $1.0.path.count) }.map(\.0)
+    }
+
+    private static func added(_ file: URL) -> Date {
+        (try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate) ?? .distantPast
     }
 
     @discardableResult public func create(_ name: String) throws -> Project {
@@ -90,7 +117,7 @@ public struct ProjectStore: Sendable {
         let folder = Self.free(folder.appending(path: Self.fileName(name, or: "New Project"), directoryHint: .isDirectory))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try save(.init(id: UUID(), color: color, items: []), in: folder)
-        return try project(in: folder)
+        return Self.project(try info(in: folder), in: folder)
     }
 
     public func rename(_ project: Project, to name: String) throws {
@@ -124,16 +151,21 @@ public struct ProjectStore: Sendable {
     public func files(of project: Project) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: project.folder, includingPropertiesForKeys: [.addedToDirectoryDateKey], options: .skipsHiddenFiles)) ?? []
-        func added(_ file: URL) -> Date { (try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate) ?? .distantPast }
-        return files.filter { $0.lastPathComponent != Self.info }.map { ($0, added($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        return files.filter { $0.lastPathComponent != Self.info }.map { ($0, Self.added($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     /// Copies a file into the project. A file of another project moves instead.
     @discardableResult public func add(_ file: URL, to project: Project) throws -> URL {
         let home = file.deletingLastPathComponent().standardizedFileURL.path
         if home == project.folder.standardizedFileURL.path { return file }
+        let isOurs = home.hasPrefix(folder.standardizedFileURL.path + "/")
+        // The list of another project is not a file of the user.
+        if isOurs, file.lastPathComponent == Self.info { return file }
+        guard !(project.folder.standardizedFileURL.path + "/").hasPrefix(file.standardizedFileURL.path + "/") else {
+            throw Failure.containsItself(file.lastPathComponent)
+        }
         let target = Self.free(project.folder.appending(path: file.lastPathComponent))
-        if home.hasPrefix(folder.standardizedFileURL.path + "/") { try FileManager.default.moveItem(at: file, to: target) }
+        if isOurs { try FileManager.default.moveItem(at: file, to: target) }
         else { try FileManager.default.copyItem(at: file, to: target) }
         return target
     }
@@ -154,9 +186,8 @@ public struct ProjectStore: Sendable {
         catch { throw Failure.unreadable(folder.lastPathComponent) }
     }
 
-    private func project(in folder: URL) throws -> Project {
-        let info = try info(in: folder)
-        return Project(
+    private static func project(_ info: Project.Info, in folder: URL) -> Project {
+        Project(
             folder: URL(filePath: folder.path, directoryHint: .isDirectory), id: info.id, color: info.color,
             items: info.items.compactMap(EntryID.init))
     }

@@ -67,7 +67,10 @@ func inventedNumbersAreMarked(text: String, doubtful: [String]?) {
 @Test func aNameReplacesAPronounOnlyWhenNothingElseChanges() {
     #expect(Summarizer.hasPronoun("Jonas sagt, er kommt.") && Summarizer.hasPronoun("Tom said he has a fix."))
     #expect(!Summarizer.hasPronoun("Der Termin steht. The theme is there."))
-    #expect(Summarizer.says("Jonas sagt, Jonas schätzt 6 Tage.", theSameAs: "Jonas sagt, er schätzt 6 Tage."))
-    #expect(!Summarizer.says("Jonas sagt, Jonas schätzt 8 Tage.", theSameAs: "Jonas sagt, er schätzt 6 Tage."))
-    #expect(!Summarizer.says("Jonas kommt.", theSameAs: "Jonas sagt, er schätzt den Aufwand für die Buchung auf sechs Tage."))
+    func isSafe(_ text: String, _ old: String) -> Bool { Summarizer.differs(text, from: old, onlyBy: ["Jonas", "Priya", "Anna"]) }
+    #expect(isSafe("Jonas sagt, Jonas schätzt 6 Tage.", "Jonas sagt, er schätzt 6 Tage."))
+    #expect(isSafe("Priya sends Priya's texts.", "Priya sends her texts."))
+    #expect(!isSafe("Jonas sagt, Jonas schätzt 8 Tage.", "Jonas sagt, er schätzt 6 Tage."))
+    #expect(!isSafe("Jonas kommt am Freitag zum Termin.", "Er kommt am Freitag nicht zum Termin."))
+    #expect(!isSafe("Anna hilft Jonas, sagt Anna.", "Jonas hilft Anna, sagt sie."))
 }

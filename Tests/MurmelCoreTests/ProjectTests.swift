@@ -82,3 +82,25 @@ private let meeting = EntryID.meeting("2026-12-25 23-20 App/Design"), dictation 
     try DictationLog(folder: folder).add(dictation)
     #expect(DictationLog(folder: folder).all().first?.id == dictation.id)
 }
+
+@Test func whatHappensInTheFinderDoesNoHarm() throws {
+    let library = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let store = ProjectStore(library: library)
+    let project = try store.create("A")
+    try store.move([meeting], to: project)
+    // A duplicated folder has the same id.
+    try FileManager.default.copyItem(at: project.folder, to: store.folder.appending(path: "A copy"))
+    #expect(store.all().map(\.name) == ["A", "A copy"] && store.all().map(\.items) == [[meeting], []])
+    #expect(Set(store.all().map(\.id)).count == 2 && store.all() == store.all())
+
+    // The list of a project is not a file to move, and nothing can contain itself.
+    let copy = store.all()[1]
+    try store.add(project.folder.appending(path: "project.json"), to: copy)
+    #expect(store.all().count == 2 && store.files(of: copy).isEmpty)
+    #expect(throws: ProjectStore.Failure.self) { try store.add(library, to: project) }
+    #expect(throws: ProjectStore.Failure.self) { try store.add(project.folder, to: project) }
+
+    try Data("{".utf8).write(to: copy.folder.appending(path: "project.json"))
+    #expect(store.all().map(\.name) == ["A"] && store.damaged() == ["A copy"])
+}

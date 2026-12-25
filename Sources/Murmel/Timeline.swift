@@ -102,6 +102,7 @@ struct EntryRow: View {
     let entry: LibraryEntry
     let showsProject: Bool
     @State private var isHovered = false
+    @FocusState private var isFocused: Bool
     @State private var isExpanded = false
     @State private var showsOriginal = false
 
@@ -114,11 +115,11 @@ struct EntryRow: View {
             HStack(spacing: 10) {
                 CopyButton { text }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .opacity(isHovered ? 1 : 0)
+                    .opacity(isHovered || isFocused ? 1 : 0)
                 Menu("More", systemImage: "ellipsis") { menu }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).labelStyle(.iconOnly)
                     .foregroundStyle(.secondary).frame(width: 18)
-                    .opacity(isHovered ? 1 : 0)
+                    .opacity(isHovered || isFocused ? 1 : 0)
                 if showsProject {
                     let project = model.projects.project(of: entry.id)
                     // Always takes its place, so that the buttons of all rows stand below each other.
@@ -132,6 +133,13 @@ struct EntryRow: View {
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .onTapGesture(perform: open)
+        .focusable()
+        .focused($isFocused)
+        .onKeyPress(keys: [.return, .space]) { _ in
+            open()
+            return .handled
+        }
+        .onCopyCommand { [NSItemProvider(object: text.plain as NSString)] }
         .contextMenu { menu }
         .draggable(DraggedEntry(item: entry.id, text: text.plain)) {
             Label(title, systemImage: symbol).lineLimit(1).padding(8).frame(maxWidth: 260).card()
@@ -186,7 +194,7 @@ struct EntryRow: View {
         switch entry {
         case .dictation(let dictation): RichText(showsOriginal ? dictation.raw : dictation.text)
         case .meeting(let entry):
-            entry.meeting.summary.map { $0.text(entry.meeting.transcript ?? .empty) } ?? RichText([.title(entry.info.displayTitle)])
+            entry.meeting.text
         }
     }
 

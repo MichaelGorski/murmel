@@ -47,7 +47,7 @@ import os
 
     func createProject(with dropped: [Dropped] = []) {
         guard let project = projects.create() else { return }
-        projects.drop(dropped, on: project)
+        if !dropped.isEmpty { projects.drop(dropped, on: project) }
         namesProject = project.id
         show(.project(project.id))
     }

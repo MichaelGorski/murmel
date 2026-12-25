@@ -51,10 +51,7 @@ struct ProjectPage: View {
             case .failure(let error): model.projects.problem = error.localizedDescription
             }
         }
-        .dropDestination(for: Dropped.self) { dropped, _ in
-            model.projects.drop(dropped, on: project)
-            return true
-        } isTargeted: { isTargeted = $0 }
+        .takesDrops(isTargeted: $isTargeted) { model.projects.drop($0, on: project) }
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: 14).strokeBorder(project.color.color, lineWidth: 3).padding(8).allowsHitTesting(false)
@@ -69,6 +66,7 @@ struct ProjectPage: View {
             }
         }
         .onChange(of: isNaming) { if !isNaming { rename() } }
+        .onDisappear { if isNaming { rename() } }
         .onChange(of: project.name) { name = project.name }
     }
 

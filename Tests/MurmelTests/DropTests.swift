@@ -43,6 +43,7 @@ private final class Drag: NSObject, NSDraggingInfo {
     defer { pasteboard.releaseGlobally() }
     pasteboard.clearContents()
     #expect(pasteboard.writeObjects(objects))
+    readDrops { pasteboard }
     let content = try #require(window.contentView)
     let location = NSPoint(x: point.x, y: content.bounds.height - point.y)
     let drag = Drag(window, location, pasteboard)
@@ -85,7 +86,9 @@ private final class Drag: NSObject, NSDraggingInfo {
     // The page of the first one.
     model.show(.project(first.id))
     try await Task.sleep(for: .milliseconds(300))
+    // As from a web page: the address and the picture.
     let picture = NSPasteboardItem()
+    picture.setString("https://example.com/a.png", forType: .URL)
     picture.setData(Data([1]), forType: .png)
     #expect(try await drop([picture], at: CGPoint(x: 650, y: 400), in: window))
     #expect(model.projects.files[first.id]?.count == 1)

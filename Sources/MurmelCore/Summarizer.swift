@@ -52,14 +52,14 @@ public enum Summarizer {
             answer = try await engine.complete(system: system, user: request, maxTokens: 6000, grammar: summaryGrammar(topics: 8, points: 5))
         }
         let summary = checked(try JSON.decoder.decode(Answer.self, from: Data(answer.utf8)).summary, against: transcript)
-        return await withNames(summary, on: engine)
+        return await withNames(summary, of: transcript.speakers.map(plainName), on: engine)
     }
 
     // MARK: Names instead of pronouns
 
     /// The model likes to guess "er" or "she" from a name. Nobody said which one is right, so those sentences get the
     /// name instead. What cannot be changed safely stays.
-    private static func withNames(_ summary: Summary, on engine: TextEngine) async -> Summary {
+    private static func withNames(_ summary: Summary, of speakers: [String], on engine: TextEngine) async -> Summary {
         var texts: [String] = []
         _ = summary.mapTexts { if hasPronoun($0) { texts.append($0) }; return $0 }
         guard !texts.isEmpty, let list = try? JSON.line.encode(texts) else { return summary }
@@ -71,23 +71,31 @@ public enum Summarizer {
                 Change nothing else and keep the language. Answer with the list of all texts in the same order.
                 """,
             user: String(decoding: list, as: UTF8.self), maxTokens: 4000,
-            grammar: #"root ::= "[" "# + texts.map { _ in "long" }.joined(separator: #" ", " "#) + #" "]""# + "\nlong ::= \"\\\"\" char{3,1300} \"\\\"\"\n" + basics)
+            grammar: #"root ::= "[" "# + texts.map { _ in "long" }.joined(separator: #" ", " "#) + #" "]""# + "\nlong ::= \"\\\"\" char{3,1900} \"\\\"\"\n" + basics)
         guard let answer, let changed = try? JSON.decoder.decode([String].self, from: Data(answer.utf8)), changed.count == texts.count
         else { return summary }
         let pairs = Dictionary(zip(texts, changed), uniquingKeysWith: { first, _ in first })
-        return summary.mapTexts { text in pairs[text].flatMap { says($0, theSameAs: text) ? $0 : nil } ?? text }
+        let names = speakers + summary.tasks.map(\.person)
+        return summary.mapTexts { text in pairs[text].flatMap { differs($0, from: text, onlyBy: names) ? $0 : nil } ?? text }
     }
+
+    private static let pronouns: Set = ["er", "sie", "ihm", "ihn", "ihr", "he", "she", "him", "his", "her"]
 
     static func hasPronoun(_ text: String) -> Bool {
-        !Set(WordErrors.words(text)).isDisjoint(with: ["er", "sie", "ihm", "ihn", "ihr", "he", "she", "him", "his", "her"])
+        !pronouns.isDisjoint(with: WordErrors.words(text))
     }
 
-    /// True when `text` differs from `old` only by a few words and by no number.
-    static func says(_ text: String, theSameAs old: String) -> Bool {
-        let new = WordErrors.words(text), before = WordErrors.words(old)
-        let kept = Set(new).intersection(before).count, added = Set(new).subtracting(before).count
-        return numbers(in: text) == numbers(in: old) && new.count <= before.count + before.count / 2 + 2
-            && Double(kept) >= 0.75 * Double(Set(before).count) && added <= max(2, before.count / 6)
+    /// True when names stand in `text` where `old` has pronouns, and every other word is the same.
+    static func differs(_ text: String, from old: String, onlyBy names: [String]) -> Bool {
+        let names = Set(names.flatMap(WordErrors.words))
+// "Kim's" are two words here.
+        func isName(_ word: String) -> Bool { names.contains(word) || word == "s" }
+        return WordErrors.words(text).difference(from: WordErrors.words(old)).allSatisfy { change in
+            switch change {
+            case .remove(_, let word, _): pronouns.contains(word)
+            case .insert(_, let word, _): isName(word)
+            }
+        }
     }
 
     static func plainName(_ speaker: Speaker) -> String {

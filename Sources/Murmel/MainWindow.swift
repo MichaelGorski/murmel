@@ -26,10 +26,14 @@ struct MainWindow: View {
                         }
                     }
                     .toolbar { toolbar }
+                    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             }
         }
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .searchable(text: $model.search, placement: .sidebar, prompt: "Search everything")
+        .onChange(of: model.search) {
+            // The results are a page, and an open meeting would hide them.
+            if !model.search.isEmpty { model.meetings.selection = nil }
+        }
         .frame(minWidth: 860, minHeight: 520)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.projects.load() }
         .alert("That did not work", isPresented: Binding(get: { model.projects.problem != nil }, set: { if !$0 { model.projects.problem = nil } })) {
@@ -93,6 +97,7 @@ private struct Sidebar: View {
     @State private var isNewTargeted = false
 
     var body: some View {
+        let known = Set(model.entries.map(\.id))
         List(selection: Binding(get: { model.search.isEmpty ? model.page : nil }, set: { if let page = $0 { model.show(page) } })) {
             Label("Home", systemImage: "house").tag(Page.home)
             Label("Meetings", systemImage: "person.wave.2").tag(Page.meetings)
@@ -104,25 +109,22 @@ private struct Sidebar: View {
                     } icon: {
                         Image(systemName: "folder.fill").foregroundStyle(project.color.color)
                     }
-                    .badge(project.items.count + (model.projects.files[project.id]?.count ?? 0))
+                    .badge(project.items.count(where: known.contains) + (model.projects.files[project.id]?.count ?? 0))
                     .padding(.vertical, 1)
                     .listRowBackground(isTargeted == project.id ? RoundedRectangle(cornerRadius: 6).fill(project.color.color.opacity(0.25)).padding(.horizontal, 10) : nil)
-                    .dropDestination(for: Dropped.self) { dropped, _ in
-                        model.projects.drop(dropped, on: project)
-                        return true
-                    } isTargeted: { isOver in
-                        if isOver { isTargeted = project.id } else if isTargeted == project.id { isTargeted = nil }
-                    }
+                    .takesDrops(isTargeted: Binding(
+                        get: { isTargeted == project.id },
+                        set: { isOver in
+                            if isOver { isTargeted = project.id } else if isTargeted == project.id { isTargeted = nil }
+                        })
+                    ) { model.projects.drop($0, on: project) }
                     .contextMenu { ProjectActions(model: model, project: project) }
                     .tag(Page.project(project.id))
                 }
                 Button("New Project", systemImage: "plus") { model.createProject() }
                     .buttonStyle(.plain).foregroundStyle(isNewTargeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .help("You can also drop something here")
-                    .dropDestination(for: Dropped.self) { dropped, _ in
-                        model.createProject(with: dropped)
-                        return true
-                    } isTargeted: { isNewTargeted = $0 }
+                    .takesDrops(isTargeted: $isNewTargeted) { model.createProject(with: $0) }
             }
         }
         .safeAreaInset(edge: .bottom) {
