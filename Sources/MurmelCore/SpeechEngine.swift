@@ -33,7 +33,7 @@ public actor SpeechEngine {
         guard FileManager.default.fileExists(atPath: folder.path) else { throw Failure.modelMissing(folder) }
         models = try await CoherePipeline.loadModels(
             encoderDir: folder, decoderDir: folder, vocabDir: folder,
-            model: model.checkpoint, wordTimestamps: false)
+            model: model.checkpoint, wordTimestamps: model == .large)
     }
 
     /// The language is detected from the audio, so German and English can be mixed freely.
@@ -41,5 +41,23 @@ public actor SpeechEngine {
         let result = try await pipeline.transcribeLong(
             audio: samples, models: models, language: nil, transcriptMode: .verbatim)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Every word with its time, for long recordings. `speech` says where somebody talks. Needs the large model.
+    public func words(
+        _ samples: [Float], speech: [ClosedRange<TimeInterval>], progress: @Sendable (Double) -> Void = { _ in }
+    ) async throws -> [Word] {
+        let chunks = SpeechChunks.cut(samples, speech: speech)
+        var words: [Word] = []
+        for (index, chunk) in chunks.enumerated() {
+            try Task.checkCancellation()
+            let result = try await pipeline.transcribeLong(
+                audio: chunk.samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)
+            words += (result.wordTimings ?? []).map {
+                SpeechChunks.restore(Word($0.word, $0.startTime, $0.endTime), in: chunk)
+            }
+            progress(Double(index + 1) / Double(chunks.count))
+        }
+        return words.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) }
     }
 }

@@ -1,0 +1,206 @@
+import Foundation
+
+public struct Speaker: Codable, Sendable, Identifiable, Equatable {
+    /// 0 is the user; the others follow in the order they first spoke.
+    public let id: Int
+    /// Confirmed by the user.
+    public var name: String?
+    public var guess: NameGuess?
+
+    public init(id: Int, name: String? = nil, guess: NameGuess? = nil) {
+        self.id = id
+        self.name = name
+        self.guess = guess
+    }
+
+    /// A guess is marked with a question mark until the user confirms it.
+    public var label: String {
+        name ?? guess.map { "\($0.name)?" } ?? (id == 0 ? "Me" : "Speaker \(id)")
+    }
+}
+
+public struct NameGuess: Codable, Sendable, Equatable {
+    public enum Source: String, Codable, Sendable { case voice, introduction }
+    public let name: String
+    public let source: Source
+    /// What the speaker said when the name comes from the conversation.
+    public let quote: String?
+
+    public init(name: String, source: Source, quote: String? = nil) {
+        self.name = name
+        self.source = source
+        self.quote = quote
+    }
+}
+
+/// Something one speaker said without a long pause. Times are seconds since the start of the recording.
+public struct Turn: Codable, Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let speaker: Int
+    public let start: TimeInterval
+    public let end: TimeInterval
+    public let text: String
+
+    public init(id: Int, speaker: Int, start: TimeInterval, end: TimeInterval, text: String) {
+        self.id = id
+        self.speaker = speaker
+        self.start = start
+        self.end = end
+        self.text = text
+    }
+
+    public var clock: String {
+        let seconds = Int(start)
+        let short = String(format: "%02d:%02d", seconds / 60 % 60, seconds % 60)
+        return seconds >= 3600 ? "\(seconds / 3600):\(short)" : short
+    }
+}
+
+public struct Transcript: Codable, Sendable, Equatable {
+    public var speakers: [Speaker]
+    public var turns: [Turn]
+
+    public init(speakers: [Speaker], turns: [Turn]) {
+        self.speakers = speakers
+        self.turns = turns
+    }
+
+    public func label(_ speaker: Int) -> String {
+        speakers.first { $0.id == speaker }?.label ?? Speaker(id: speaker).label
+    }
+
+    public var markdown: String {
+        turns.map { "**\(label($0.speaker))** [\($0.clock)]\n\($0.text)\n" }.joined(separator: "\n")
+    }
+}
+
+public struct MeetingInfo: Codable, Sendable, Equatable {
+    public var title: String
+    public let start: Date
+    public var end: Date?
+    public let app: String?
+    /// From the calendar event, offered as names for the speakers.
+    public var attendees: [String]
+
+    public init(title: String, start: Date, end: Date? = nil, app: String? = nil, attendees: [String] = []) {
+        self.title = title
+        self.start = start
+        self.end = end
+        self.app = app
+        self.attendees = attendees
+    }
+}
+
+/// One meeting is one folder of plain files:
+/// `meeting.json`, `notes.md`, `live.jsonl` (written while people speak), `transcript.json` and `transcript.md`,
+/// `summaries/1.json`, `2.json`, … (every version is kept), `summary.md` (the newest), `audio.m4a`.
+public struct Meeting: Sendable, Identifiable, Hashable {
+    public let folder: URL
+    public var id: URL { folder }
+
+    public enum Track: String, Sendable, CaseIterable { case me, others }
+
+    public init(folder: URL) {
+        self.folder = folder
+    }
+
+    public static var library: URL { Folders.library.appending(path: "Meetings", directoryHint: .isDirectory) }
+
+    public static func create(_ info: MeetingInfo, in library: URL = Meeting.library) throws -> Meeting {
+        let day = Date.VerbatimFormatStyle(
+            format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))-\(minute: .twoDigits)",
+            timeZone: .current, calendar: .current)
+        let title = info.title.replacing(/[\/:\\\n]/, with: "-").prefix(60)
+        let name = "\(info.start.formatted(day)) \(title)".trimmingCharacters(in: .whitespaces)
+        var folder = library.appending(path: name, directoryHint: .isDirectory)
+        var copy = 2
+        while FileManager.default.fileExists(atPath: folder.path) {
+            folder = library.appending(path: "\(name) \(copy)", directoryHint: .isDirectory)
+            copy += 1
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let meeting = Meeting(folder: folder)
+        try meeting.save(info)
+        return meeting
+    }
+
+    /// Newest first.
+    public static func all(in library: URL = Meeting.library) -> [Meeting] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        return folders.filter { FileManager.default.fileExists(atPath: $0.appending(path: "meeting.json").path) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .map { Meeting(folder: URL(filePath: $0.path, directoryHint: .isDirectory)) }
+    }
+
+    // MARK: Files
+
+    private func file(_ name: String) -> URL { folder.appending(path: name) }
+
+    private func read<Value: Decodable>(_ name: String) -> Value? {
+        guard let data = try? Data(contentsOf: file(name)) else { return nil }
+        return try? JSON.decoder.decode(Value.self, from: data)
+    }
+
+    private func write(_ value: some Encodable, to name: String) throws {
+        try JSON.file.encode(value).write(to: file(name), options: .atomic)
+    }
+
+    public var info: MeetingInfo? { read("meeting.json") }
+    public func save(_ info: MeetingInfo) throws { try write(info, to: "meeting.json") }
+
+    public var notes: String { (try? String(contentsOf: file("notes.md"), encoding: .utf8)) ?? "" }
+    public func save(notes: String) throws { try Data(notes.utf8).write(to: file("notes.md"), options: .atomic) }
+
+    /// The final transcript, once it exists.
+    public var transcript: Transcript? { read("transcript.json") }
+    public func save(_ transcript: Transcript) throws {
+        try write(transcript, to: "transcript.json")
+        try Data(transcript.markdown.utf8).write(to: file("transcript.md"), options: .atomic)
+    }
+
+    public var liveTurns: [Turn] {
+        guard let data = try? Data(contentsOf: file("live.jsonl")) else { return [] }
+        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? JSON.decoder.decode(Turn.self, from: $0) }
+            .sorted { $0.start < $1.start }
+    }
+    public func add(live turn: Turn) throws {
+        let line = try JSON.line.encode(turn) + Data("\n".utf8)
+        guard let handle = try? FileHandle(forWritingTo: file("live.jsonl")) else {
+            return try line.write(to: file("live.jsonl"))
+        }
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line)
+    }
+
+    private var summaryNumbers: [Int] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: file("summaries").path)) ?? [])
+            .compactMap { Int($0.replacing(".json", with: "")) }.sorted()
+    }
+    public var summary: Summary? { summaryNumbers.last.flatMap { read("summaries/\($0).json") } }
+    /// Adds a version. Earlier ones stay.
+    public func add(_ summary: Summary, transcript: Transcript) throws {
+        try FileManager.default.createDirectory(at: file("summaries"), withIntermediateDirectories: true)
+        try write(summary, to: "summaries/\((summaryNumbers.last ?? 0) + 1).json")
+        try saveSummaryText(summary, transcript: transcript)
+    }
+    /// Writes `summary.md` again, for example after a speaker got a name.
+    public func saveSummaryText(_ summary: Summary, transcript: Transcript) throws {
+        try Data(summary.markdown(transcript).utf8).write(to: file("summary.md"), options: .atomic)
+    }
+
+    /// Bare 16 kHz samples. They exist only until the final transcript and `audio.m4a` are safe.
+    public func recording(_ track: Track) -> URL { file("\(track.rawValue).pcm") }
+    public var audio: URL { file("audio.m4a") }
+    /// True after the recording and also after a crash: the sound is there, the final transcript is not.
+    public var needsTranscript: Bool {
+        transcript == nil && Track.allCases.contains { FileManager.default.fileExists(atPath: recording($0).path) }
+    }
+
+    /// Title, notes, transcript and summary in one searchable text.
+    public var searchText: String {
+        let spoken = transcript?.turns ?? liveTurns
+        return [info?.title ?? "", notes, summary.map { $0.markdown(transcript ?? Transcript(speakers: [], turns: [])) } ?? ""]
+            .joined(separator: "\n") + "\n" + spoken.map(\.text).joined(separator: "\n")
+    }
+}

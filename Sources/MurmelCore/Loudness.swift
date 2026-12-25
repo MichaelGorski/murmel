@@ -18,6 +18,13 @@ public enum Loudness {
         }
         return loud >= 2
     }
+
+    /// False where the recording is silent. Speech models sometimes invent a "Thank you" there.
+    static func isAudible(_ samples: [Float], from start: TimeInterval, to end: TimeInterval) -> Bool {
+        let rate = Double(SpeechEngine.sampleRate)
+        let first = max(0, Int((start - 0.1) * rate)), last = min(samples.count, Int((end + 0.1) * rate))
+        return first < last && vDSP.maximumMagnitude(samples[first..<last]) > 0.004
+    }
 }
 
 /// Keeps a recording that could not be transcribed.

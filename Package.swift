@@ -14,7 +14,8 @@ let package = Package(
             checksum: "bef7bcceac57e08e68ec670c76d4d95107d7dfa3acfdae53d1dbc8242aceecfd"),
         .target(name: "MurmelCore", dependencies: [.product(name: "FluidAudio", package: "FluidAudio"), "llama"]),
         .executableTarget(name: "Murmel", dependencies: ["MurmelCore"]),
-        .executableTarget(name: "murmel-bench", dependencies: ["MurmelCore"]),
+        .executableTarget(
+            name: "murmel-bench", dependencies: ["MurmelCore", .product(name: "FluidAudio", package: "FluidAudio")]),
         .testTarget(name: "MurmelCoreTests", dependencies: ["MurmelCore"]),
         .testTarget(name: "MurmelTests", dependencies: ["Murmel"]),
     ]

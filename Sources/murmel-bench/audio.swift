@@ -1,7 +1,7 @@
 import AVFoundation
 import MurmelCore
 
-private func samples(_ url: URL) throws -> [Float] {
+func samples(_ url: URL) throws -> [Float] {
     let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
     guard file.processingFormat.sampleRate == Double(SpeechEngine.sampleRate), file.processingFormat.channelCount == 1,
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))
