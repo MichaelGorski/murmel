@@ -22,6 +22,15 @@ import MurmelCore
             report("network, \(name)", code == EPERM, code == 0 ? "connected" : String(cString: strerror(code)))
         }
         do {
+            let test = Folders.library.appending(path: ".check-\(UUID())")
+            try FileManager.default.createDirectory(at: Folders.library, withIntermediateDirectories: true)
+            try Data("ok".utf8).write(to: test)
+            try FileManager.default.removeItem(at: test)
+            report("library", true, "\(Folders.library.path) can be written")
+        } catch {
+            report("library", false, error.localizedDescription)
+        }
+        do {
             let sound = FileHandle.standardInput.readDataToEndOfFile()
             if meeting { try await checkMeeting(sound) } else { try await checkDictation(sound) }
         } catch {
