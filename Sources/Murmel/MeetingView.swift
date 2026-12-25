@@ -59,6 +59,10 @@ struct MeetingView: View {
                 canEditTitle = true
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .saveNow)) { _ in
+            saveNotes()
+            saveTitle()
+        }
         .onDisappear {
             saveNotes()
             saveTitle()

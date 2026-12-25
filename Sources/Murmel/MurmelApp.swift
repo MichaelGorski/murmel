@@ -96,7 +96,18 @@ struct MurmelApp: App {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func applicationWillTerminate(_ notification: Notification) { model.meetings.stopForQuitting() }
+    func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.post(name: .saveNow, object: nil)
+        model.meetings.stopForQuitting()
+        // Everything is saved. A normal exit would let llama.cpp clean up while its models are still loaded or at work,
+        // and it aborts then: macOS would report a crash.
+        _exit(0)
+    }
+}
+
+extension Notification.Name {
+    /// Views save what was typed a moment ago, because the app is about to quit.
+    static let saveNow = Notification.Name("Murmel.saveNow")
 }
 
 private struct MenuLabel: View {
