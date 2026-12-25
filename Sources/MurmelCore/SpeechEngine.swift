@@ -28,7 +28,7 @@ public actor SpeechEngine {
     private let pipeline = CoherePipeline()
     private let models: CoherePipeline.LoadedModels
 
-    public init(_ model: Model, modelsFolder: URL = SpeechEngine.defaultModelsFolder) async throws {
+    public init(_ model: Model, modelsFolder: URL = Folders.models) async throws {
         let folder = modelsFolder.appending(path: model.folder, directoryHint: .isDirectory)
         guard FileManager.default.fileExists(atPath: folder.path) else { throw Failure.modelMissing(folder) }
         models = try await CoherePipeline.loadModels(
@@ -41,9 +41,5 @@ public actor SpeechEngine {
         let result = try await pipeline.transcribeLong(
             audio: samples, models: models, language: nil, transcriptMode: .verbatim)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    public static var defaultModelsFolder: URL {
-        URL.applicationSupportDirectory.appending(path: "Murmel/Models", directoryHint: .isDirectory)
     }
 }

@@ -108,6 +108,6 @@ public actor TextEngine {
     }
 
     public static var cleanupModel: URL {
-        SpeechEngine.defaultModelsFolder.appending(path: "text/openwhispr-text-edit-2b-v1-Q4_K_M.gguf")
+        Folders.models.appending(path: "text/openwhispr-text-edit-2b-v1-Q4_K_M.gguf")
     }
 }

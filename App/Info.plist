@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>local.murmel</string>
+	<key>CFBundleName</key><string>Murmel</string>
+	<key>CFBundleExecutable</key><string>Murmel</string>
+	<key>CFBundleIconFile</key><string>Murmel</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>LSMinimumSystemVersion</key><string>27.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Murmel turns what you say into text, on this Mac only.</string>
+	<key>NSAudioCaptureUsageDescription</key><string>Murmel writes down what the others say in a meeting, on this Mac only.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Murmel offers the title and the attendees of the current event for your meeting notes.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Murmel keeps your dictations and meetings in Documents/Murmel.</string>
+</dict>
+</plist>
