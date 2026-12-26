@@ -188,3 +188,67 @@ import Testing
     type("Einkauf", in: editor)
     await until { notes[note.id]?.title == "Einkauf" }
 }
+
+// MARK: Speaking
+
+@MainActor @Test func spokenWordsGoInAtTheCursor() throws {
+    try edit { editor, notes, note in
+        // Only a window can undo.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = editor.scroll
+        #expect(notes.add("Ich habe eine Idee.", to: note.id))
+        #expect(editor.plain == "Ich habe eine Idee." && editor.active.isEmpty)
+        // Saved at once, in ordinary letters and not as a heading.
+        let content = try notes.store.content(of: note)
+        #expect(content.string == "Ich habe eine Idee." && (content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == NoteStyle.size)
+        // The next time is a new paragraph.
+        #expect(notes.add("Und noch eine.", to: note.id))
+        #expect(editor.plain == "Ich habe eine Idee.\nUnd noch eine.")
+        // In the middle it is part of the sentence, and what is selected stays.
+        select("habe", in: editor)
+        // Undo takes back what happened since the last event.
+        RunLoop.current.run(until: .now + 0.01)
+        #expect(notes.add("wirklich", to: note.id))
+        #expect(editor.plain == "Ich habe wirklich eine Idee.\nUnd noch eine.")
+        editor.view.undoManager?.undo()
+        #expect(editor.plain == "Ich habe eine Idee.\nUnd noch eine.")
+    }
+}
+
+@MainActor @Test func spokenWordsStandUnderTheHeading() throws {
+    try edit { editor, notes, note in
+        type("Einkauf", in: editor)
+        #expect(notes.add("Wir brauchen:\n- Milch\n- Brot", to: note.id))
+        #expect(editor.plain == "Einkauf\nWir brauchen:\n•\tMilch\n•\tBrot")
+        let content = try notes.store.content(of: note)
+        #expect((content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == 24)
+        #expect((content.attribute(.font, at: 10, effectiveRange: nil) as? NSFont)?.pointSize == NoteStyle.size)
+        // Behind the sign of a to-do they belong to it.
+        type("\n☐\t", in: editor)
+        #expect(notes.add("Anna anrufen", to: note.id) && editor.plain.hasSuffix("\n☐\tAnna anrufen"))
+    }
+}
+
+@MainActor @Test func aClosedNoteGetsItsWordsToo() throws {
+    try edit("Alt") { editor, notes, note in
+        editor.close()
+        #expect(notes.add("Neu", to: note.id) && notes[note.id]?.text == "Alt\nNeu" && editor.plain == "Alt")
+        try FileManager.default.removeItem(at: note.file)
+        #expect(!notes.add("Zu spät", to: note.id) && !FileManager.default.fileExists(atPath: note.file.path))
+    }
+}
+
+@MainActor @Test func onlyANoteWithoutAnyWordGoes() throws {
+    try edit { editor, notes, note in
+        #expect(!notes.removeIfEmpty(note.id))  // still open
+        editor.close()
+        #expect(notes.removeIfEmpty(note.id) && notes.all.isEmpty)
+    }
+    try edit("Alt") { editor, notes, note in
+        editor.view.selectAll(nil)
+        type("", in: editor)
+        editor.close()
+        #expect(notes[note.id]?.text == "" && !notes.removeIfEmpty(note.id))  // its earlier version is still there
+    }
+}

@@ -146,7 +146,7 @@ private struct MenuLabel: View {
         .onChange(of: model.noteRequest) {
             guard let id = model.noteRequest else { return }
             openWindow(id: "note", value: id)
-            NSApp.activate()
+            if model.noteTakesFocus { NSApp.activate() }
             model.noteWindowOpened()
         }
     }
@@ -169,7 +169,8 @@ struct MenuContent: View {
         }
         Divider()
         Button("Open Murmel") { model.requestWindow() }.keyboardShortcut("o")
-        Button("New Note" + hint(shortcuts[.note])) { model.newNote() }
+        Button((isSpeakingNote ? "Finish the Note" : "Speak a Note") + hint(shortcuts[.note])) { model.speakNote() }
+        Button("Write a Note") { model.newNote() }
         if model.meetings.recording == nil {
             Button("Start Meeting" + hint(shortcuts[.meeting])) { model.toggleMeeting() }
         } else {
@@ -201,6 +202,8 @@ struct MenuContent: View {
         .keyboardShortcut(",")
         Button("Quit Murmel") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
+
+    private var isSpeakingNote: Bool { if case .note = model.bar.purpose { true } else { false } }
 
     /// Only shown here: the shortcut itself works in every app already.
     private func hint(_ combo: KeyCombo?) -> String { combo.map { "   \($0.label)" } ?? "" }

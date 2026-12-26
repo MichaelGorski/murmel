@@ -12,10 +12,11 @@ struct NotesPage: View {
         let open = model.openedNote.flatMap { model.notes[$0] } ?? shown.first
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(spacing: 6) {
                     Text("Notes").font(Theme.title).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button("New Note", systemImage: "square.and.pencil", action: create).labelStyle(.iconOnly).buttonStyle(.softRound).help("New note")
+                    Button("Write a Note", systemImage: "square.and.pencil", action: write).labelStyle(.iconOnly).buttonStyle(.softRound).help("Write a note")
+                    Button("Speak a Note", systemImage: "mic.fill", action: speak).labelStyle(.iconOnly).buttonStyle(.ink).help("Speak a note").disabled(model.bar.isRecording)
                 }
                 .padding(.horizontal, 6)
                 SearchField(text: $search).padding(.horizontal, 6)
@@ -36,17 +37,26 @@ struct NotesPage: View {
             } else if let open {
                 NoteView(model: model, note: open).id(open.id)
             } else {
-                EmptyNote(title: search.isEmpty ? "No notes yet" : "Nothing found", symbol: "note.text", text: "Type or dictate. A note can also float above your other windows.") {
-                    if search.isEmpty { Button("New Note", action: create).buttonStyle(.ink) }
+                EmptyNote(title: search.isEmpty ? "No notes yet" : "Nothing found", symbol: "note.text", text: search.isEmpty ? "Speak, and Murmel writes it down. You can go on by hand or with your voice at any time." : "") {
+                    if search.isEmpty {
+                        Button("Speak a Note", systemImage: "mic.fill", action: speak).buttonStyle(.ink).disabled(model.bar.isRecording)
+                        Button("Write", action: write).buttonStyle(.soft)
+                    }
                 }
                 .frame(maxHeight: .infinity)
             }
         }
     }
 
-    private func create() {
+    private func write() {
         search = ""
         if let note = model.notes.create() { model.openedNote = note.id }
+    }
+    private func speak() {
+        search = ""
+        guard let note = model.notes.create() else { return }
+        model.openedNote = note.id
+        model.dictation.speak(into: note.id)
     }
 }
 
@@ -130,6 +140,7 @@ struct NoteView: View {
             .padding(.horizontal, 14).frame(height: 44)
             .background { if isFloating { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) } }
             NoteEditor(model: editor).padding(.horizontal, isFloating ? 6 : 24)
+            speech.frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 14)
             // The page has an alert for this.
             if isFloating, let problem = model.notes.problem {
                 Text(problem).font(.system(size: 11.5)).foregroundStyle(Theme.orange).padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -137,11 +148,28 @@ struct NoteView: View {
         }
         .onAppear { editor.open(note, in: model.notes) }
         .onDisappear {
-            editor.save()
+            editor.close()
             if isFloating { model.notes.inWindows.remove(note.id) }
+            model.tidy(note.id)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in editor.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .saveNow)) { _ in editor.save() }
+    }
+
+    /// Speaking comes first, so it has the largest button.
+    @ViewBuilder private var speech: some View {
+        if model.bar.purpose == .note(note.id) {
+            SpeakingControls(model: model).barShape().environment(\.colorScheme, .dark)
+        } else if model.dictation.written.contains(note.id) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Writing").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            }
+            .frame(height: 42)
+        } else {
+            Button("Speak", systemImage: "mic.fill") { model.dictation.speak(into: note.id) }
+                .buttonStyle(.ink).frame(height: 42).help("Speak into this note").disabled(model.bar.isRecording)
+        }
     }
 
     @ViewBuilder private var versions: some View {

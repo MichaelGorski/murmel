@@ -22,6 +22,8 @@ import os
     /// The same for the window with the last change of a transform and for notes in their own window.
     private(set) var changesRequests = 0
     private(set) var noteRequest: Note.ID?
+    /// False while a note is being spoken: the app in front stays in front.
+    private(set) var noteTakesFocus = true
 
     var page: Page? = .home
     var search = ""
@@ -59,7 +61,9 @@ import os
     @ObservationIgnored private let shortcuts = HotkeyCenter()
     @ObservationIgnored private var calls: CallWatcher?
 
-    init(library: URL = Folders.library, dictations: [Dictation] = [], preferences: Preferences = .shared, calendar: MeetingCalendar = .init()) {
+    init(library: URL = Folders.library, dictations: [Dictation] = [], preferences: Preferences = .shared, calendar: MeetingCalendar = .init(),
+        microphone: (@MainActor (@escaping SampleHandler) throws -> () -> Void)? = nil
+    ) {
         self.library = library
         self.calendar = calendar
         let engines = Engines(), bar = BarModel(), language = Language(library: library)
@@ -73,8 +77,9 @@ import os
         projects = Projects(library: library)
         notes = Notes(library: library)
         asker = Asker(library: library, engines: engines)
-        dictation = DictationController(
-            history: history, bar: bar, tools: .real(engines: engines, language: language, preferences: preferences, meetings: meetings))
+        var tools = DictationController.Tools.real(engines: engines, language: language, preferences: preferences, meetings: meetings, notes: notes)
+        if let microphone { tools.record = microphone }
+        dictation = DictationController(history: history, bar: bar, tools: tools)
         transformer = Transformer(
             bar: bar,
             tools: .init(
@@ -86,6 +91,7 @@ import os
             language.shortcuts.action(for: KeyCombo(code: code, modifiers: .init(NSEvent.ModifierFlags(rawValue: UInt(flags))), key: "")) != nil
         }
         language.onShortcuts = { [weak self] in self?.registerShortcuts() }
+        dictation.onNoteEnd = { [weak self] in self?.tidy($0) }
         transformer.onShowChanges = { [weak self] in self?.changesRequests += 1 }
     }
 
@@ -129,7 +135,24 @@ import os
     func newNote(with text: String = "") {
         if let note = notes.create(with: text) { openWindow(for: note) }
     }
-    func openWindow(for note: Note) {
+
+    /// The same with the microphone on. A second time ends it, like every other way to speak.
+    func speakNote() {
+        if case .note = bar.purpose { return dictation.toggle() }
+        guard !dictation.isRecording, let note = notes.create() else { return }
+        dictation.speak(into: note.id)
+        openWindow(for: note, takesFocus: !dictation.isRecording)
+    }
+
+    /// Called when a note is closed or was spoken: an empty one goes.
+    func tidy(_ id: Note.ID) {
+        guard !dictation.isBusy(with: id), !notes.inWindows.contains(id), notes.removeIfEmpty(id) else { return }
+        projects.move([.note(id)], to: nil)
+        if openedNote == id { openedNote = nil }
+    }
+
+    func openWindow(for note: Note, takesFocus: Bool = true) {
+        noteTakesFocus = takesFocus
         // The page may show this note and have unsaved words.
         NotificationCenter.default.post(name: .saveNow, object: nil)
         notes.inWindows.insert(note.id)
@@ -241,7 +264,7 @@ import os
         case .handsFree: dictation.toggle()
         case .pasteLast: dictation.pasteLast()
         case .copyLast: dictation.copyLast()
-        case .note: newNote()
+        case .note: speakNote()
         case .meeting: toggleMeeting()
         case .changes: changesRequests += 1
         // The bar can show only one thing at a time, and a running dictation comes first.
@@ -260,7 +283,7 @@ extension DictationController.Target {
 extension DictationController.Tools {
     struct NoMicrophone: LocalizedError { var errorDescription: String? { "Murmel may not use the microphone yet" } }
 
-    @MainActor static func real(engines: Engines, language: Language, preferences: Preferences, meetings: MeetingController) -> Self {
+    @MainActor static func real(engines: Engines, language: Language, preferences: Preferences, meetings: MeetingController, notes: Notes) -> Self {
         .init(
             transcribe: { try await engines.speech().transcribe($0) },
             clean: { text, words in
@@ -282,7 +305,7 @@ extension DictationController.Tools {
                 return { microphone.stop() }
             },
             front: DictationController.Target.front, selection: TextInserter.selection, insert: TextInserter.insert,
-            pressReturn: TextInserter.pressReturn, copy: TextInserter.copy,
+            addToNote: { notes.add($0.plain, to: $1) }, pressReturn: TextInserter.pressReturn, copy: TextInserter.copy,
             // Not on the recording of a meeting.
             play: { if preferences.playsSounds, meetings.recording == nil { ChimePlayer.play($0) } },
             mute: {

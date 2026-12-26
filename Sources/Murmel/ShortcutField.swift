@@ -88,7 +88,7 @@ extension ShortcutAction {
         case .command: "Edit by voice"
         case .pasteLast: "Paste the last dictation"
         case .copyLast: "Copy the last dictation"
-        case .note: "New note"
+        case .note: "Speak a note"
         case .meeting: "Start or finish a meeting"
         case .changes: "Show the last changes"
         case .transform(let id): model.language.transform(id)?.name ?? "Transform"
@@ -97,7 +97,7 @@ extension ShortcutAction {
 
     var detail: String {
         switch self {
-        case .handsFree: "Again to finish"
+        case .handsFree, .note: "Again to finish"
         case .command: "Hold, say what to do with the selected text, let go"
         default: ""
         }

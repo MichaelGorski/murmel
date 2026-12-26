@@ -48,12 +48,12 @@ private let screen = CGRect(x: 0, y: 80, width: 1_440, height: 795)
 
 @MainActor @Test func aLateStartNeverCoversWhatCameAfterIt() async throws {
     let bar = BarModel()
-    bar.show(.recording(isCommand: false), after: .milliseconds(20))
+    bar.show(.recording, after: .milliseconds(20))
     #expect(bar.content == .resting)
     bar.rest()
     try await Task.sleep(for: .milliseconds(60))
     #expect(bar.content == .resting)
     bar.add(level: 1)
-    bar.show(.recording(isCommand: false))
+    bar.show(.recording)
     #expect(bar.levels.allSatisfy { $0 == 0 } && bar.levels.count == 18)
 }

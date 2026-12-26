@@ -366,6 +366,10 @@ private struct HelpPage: View {
                 Item(id: "Correct yourself", text: "“On Tuesday, no, on Wednesday” becomes “on Wednesday”."),
             ]) { row($0) }
         }
+        SettingsGroup(title: "Notes") {
+            row(Item(id: "Speak a note", text: "Press \(shortcuts[.note]?.label ?? "the shortcut") or the note on the bar, and speak. The words become a new note, whatever app is in front. Press again to finish."))
+            row(Item(id: "Go on speaking", text: "“Speak” at the bottom of a note adds to it at the cursor."))
+        }
         SettingsGroup(title: "Changing text") {
             row(Item(id: "Edit by voice", text: "Select a text, hold \(command) and say what should happen, for example “make this shorter”. Without a selection, Murmel writes something new."))
             row(Item(id: "Transforms", text: "Select a text and press the keys of a transform. ⌘Z brings the old text back."))

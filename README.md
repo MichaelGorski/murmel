@@ -19,7 +19,7 @@ Right Option still types `@`, `€` and brackets on the German keyboard: another
 | ⌃⌥1 to ⌃⌥5 | transforms: Polish, Prompt, Shorten, List, Translate |
 | ⌃⌥O | what the last transform changed |
 | ⌃⌥V, ⌃⌥C | insert or copy the last dictation again |
-| ⌃⌥N | new note |
+| ⌃⌥N | speak a note, again to finish |
 | ⌃⌥M | start or finish a meeting |
 
 ## Your language
@@ -28,6 +28,12 @@ Right Option still types `@`, `€` and brackets on the German keyboard: another
 - **Snippets:** a few spoken words stand for a longer text, with formatting and links.
 - **Style:** a tone for messages, work, mail and everything else, own rules, and how much the cleanup may change.
 - **Transforms:** rewrite selected text in any app. ⌘Z brings the old text back. Own ones are one sentence long.
+
+## Notes
+
+- ⌃⌥N, or the note on the bar, opens a note and listens at once. The words go into that note, whatever app is in front by then. **Esc** stops listening, and the note is there to be typed.
+- **Speak** at the bottom of every note adds to it: a new paragraph at the end, or a few words at the cursor.
+- Headings, lists, to-dos and pictures, in the main window or in one of their own that floats above everything. Earlier versions stay. A note without a word goes when it is closed.
 
 ## Meetings
 
@@ -43,7 +49,6 @@ Right Option still types `@`, `€` and brackets on the German keyboard: another
 - **Home** shows everything by day. **Search** (⌘F) covers dictations, notes, summaries and conversations.
 - **Projects:** drag entries onto a project in the sidebar, or drop screenshots, sound files and documents from the Finder or a web page. An entry is in one project at most.
 - **Ask** one meeting, a project or everything. Answers name their sources; if there is none, Murmel says so.
-- **Notes** with headings, lists, to-dos and pictures, in the window or in one of their own. Earlier versions stay.
 - **Insights:** words, speed, streak, apps, meeting time by project and person.
 - **Copy:** the button at the top copies the whole text. The pointer over a paragraph or a heading shows a button for just that part.
 

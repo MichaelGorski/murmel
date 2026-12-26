@@ -11,6 +11,9 @@ import os
         let pid: pid_t
         let name: String?
         let bundle: String?
+
+        /// The place of a spoken note, whatever is in front.
+        static let murmel = Self(pid: getpid(), name: "Murmel", bundle: "local.murmel")
     }
 
     /// Everything outside of this class. Tests put in their own.
@@ -27,6 +30,8 @@ import os
         var front: @MainActor () -> Target?
         var selection: @MainActor () async -> String?
         var insert: @MainActor (Passage) async -> Bool
+        /// False when the note is gone.
+        var addToNote: @MainActor (Passage, Note.ID) -> Bool
         var pressReturn: @MainActor () -> Void
         var copy: @MainActor (Passage) -> Void
         var play: @MainActor (Chime) -> Void
@@ -44,16 +49,22 @@ import os
     private final class Take: Sendable {
         let samples = Mutex<[Float]>([])
         let date: Date
-        let isCommand: Bool
-        init(date: Date, isCommand: Bool) {
+        let purpose: Purpose
+        var isCommand: Bool { purpose == .command }
+        var note: Note.ID? { if case .note(let id) = purpose { id } else { nil } }
+        init(date: Date, purpose: Purpose) {
             self.date = date
-            self.isCommand = isCommand
+            self.purpose = purpose
         }
         var seconds: TimeInterval { Double(samples.withLock { $0.count }) / Double(SpeechEngine.sampleRate) }
     }
 
     let bar: BarModel
     let keys: KeyMonitor
+    /// The notes whose words are being written down.
+    private(set) var written: [Note.ID] = []
+    /// Called when a spoken note is written, cancelled or failed.
+    @ObservationIgnored var onNoteEnd: (Note.ID) -> Void = { _ in }
     @ObservationIgnored private let history: History
     @ObservationIgnored private let tools: Tools
     @ObservationIgnored private var current: (take: Take, stop: () -> Void)?
@@ -62,7 +73,8 @@ import os
     @ObservationIgnored private var jobs: [(take: Take, task: Task<Void, Never>)] = []
     @ObservationIgnored private var lastInsertion: (app: pid_t, time: TimeInterval)?
     @ObservationIgnored private var lastSpeech: TimeInterval = 0
-    @ObservationIgnored private var startsCommand = false
+    /// What the next recording is for.
+    @ObservationIgnored private var next = Purpose.text
     @ObservationIgnored private var lastPassage: Passage?
     /// What "Paste last" and "Copy last" are about, also after a new start.
     private var last: Passage? { lastPassage ?? history.dictations.first { $0.state == nil }.map { Passage($0.text) } }
@@ -95,10 +107,20 @@ import os
 
     /// Editing by voice: hold the shortcut or tap it, like the dictation key.
     func command(_ press: HotkeyCenter.Press) {
-        startsCommand = press == .down && current == nil
+        next = press == .down && current == nil ? .command : .text
         keys.handle(shortcut: press)
-        startsCommand = false
+        next = .text
     }
+
+    /// Hands-free: everything until the next tap belongs to this note, whatever is in front by then.
+    func speak(into note: Note.ID) {
+        guard current == nil else { return }
+        next = .note(note)
+        keys.handle(.toggle)
+        next = .text
+    }
+
+    func isBusy(with note: Note.ID) -> Bool { current?.take.note == note || written.contains(note) }
 
     func togglePause() {
         guard let (take, stop) = current, keys.isHandsFree else { return }
@@ -142,15 +164,15 @@ import os
 
     private func perform(_ action: Hotkey.Action) {
         switch action {
-        case .start: start(isCommand: startsCommand)
+        case .start: start(next)
         case .finish: finish()
         case .cancel: discard(isWanted: true)
         case .discard: discard(isWanted: false)
         }
     }
 
-    private func start(isCommand: Bool) {
-        let take = Take(date: history.freeDate(), isCommand: isCommand)
+    private func start(_ purpose: Purpose) {
+        let take = Take(date: history.freeDate(), purpose: purpose)
         do {
             current = (take, try listen(take))
         } catch {
@@ -158,16 +180,19 @@ import os
             return bar.tell(error.localizedDescription)
         }
         history.stop()
-        bar.isRecording = true
+        bar.purpose = purpose
         tools.play(.start)
         unmute = tools.mute()
         lastSpeech = ProcessInfo.processInfo.systemUptime
         bar.isPaused = false
         bar.isHandsFree = keys.isHandsFree
         bar.seconds = 0
-        bar.show(.recording(isCommand: isCommand), after: keys.isHandsFree ? .zero : .milliseconds(180))
-        if isCommand || tools.composer().needsRewrite(app: tools.front()?.bundle) { Task { [tools] in await tools.prepare() } }
+        bar.show(.recording, after: keys.isHandsFree ? .zero : .milliseconds(180))
+        if take.isCommand || tools.composer().needsRewrite(app: target(of: take)?.bundle) { Task { [tools] in await tools.prepare() } }
     }
+
+    /// Where the words go if they are finished now.
+    private func target(of take: Take) -> Target? { take.note == nil ? tools.front() : .murmel }
 
     private func listen(_ take: Take) throws -> () -> Void {
         try tools.record { [weak self] samples, _ in
@@ -196,7 +221,7 @@ import os
         current = nil
         unmute?()
         unmute = nil
-        bar.isRecording = false
+        bar.purpose = nil
         bar.isPaused = false
         let tail = tools.tail
         Task {
@@ -209,9 +234,10 @@ import os
     private func discard(isWanted: Bool) {
         guard let take = end() else { return }
         bar.rest()
+        defer { if let note = take.note { onNoteEnd(note) } }
         guard isWanted else { return }
         tools.play(.cancel)
-        let target = tools.front()
+        let target = target(of: take)
         Task {
             try? await Task.sleep(for: tools.tail)
             await cancelled(take, target)
@@ -239,7 +265,7 @@ import os
         guard let take = end() else { return }
         tools.play(.stop)
         // After a minute of silence nobody knows any more where the text belongs. Then it is only copied.
-        work(on: take, isForgotten ? nil : tools.front())
+        work(on: take, isForgotten && take.note == nil ? nil : target(of: take))
     }
 
     // MARK: Writing
@@ -259,10 +285,15 @@ import os
             else if take.isCommand { await runCommand(take, target) }
             else { await dictate(take, target) }
             jobs.removeAll { $0.task == job }
+            if let note = take.note {
+                if let index = written.firstIndex(of: note) { written.remove(at: index) }
+                onNoteEnd(note)
+            }
             if let next = jobs.first, bar.content == .resting { bar.show(.working(next.take.isCommand ? "Editing" : "Writing")) }
             keys.needsEscape = isWorking
         }
         jobs.append((take, job))
+        if let note = take.note { written.append(note) }
         keys.needsEscape = true
     }
 
@@ -296,6 +327,7 @@ import os
             history.add(dictation)
             // It may still be there from the first try.
             if !keepsSound, history.sounds.contains(take.date) { history.removeSound(take.date) }
+            if let note = take.note { return add(result.passage, to: note) }
             await insert(result.passage, into: target)
             if result.pressesReturn, tools.front() == target {
                 // The app has to take the text first.
@@ -320,7 +352,7 @@ import os
             await history.keep(samples, for: take.date)
             history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: "", text: "", seconds: take.seconds, state: .failed))
         }
-        bar.tell(reason, actions: [.init(title: "Try Again") { [weak self] in self?.work(on: take, self?.tools.front()) }], for: .seconds(8))
+        bar.tell(reason, actions: [.init(title: "Try Again") { [weak self] in self?.work(on: take, self?.target(of: take)) }], for: .seconds(8))
     }
 
     /// The same for a new dictation and for one that is written again.
@@ -348,6 +380,13 @@ import os
         } catch {
             await failed(take, target, error.localizedDescription)
         }
+    }
+
+    private func add(_ passage: Passage, to note: Note.ID) {
+        lastPassage = passage
+        if tools.addToNote(passage, note) { return bar.rest() }
+        tools.copy(passage)
+        bar.tell("The note is gone. Copied")
     }
 
     private func insert(_ passage: Passage, into target: Target?, continues: Bool = true) async {

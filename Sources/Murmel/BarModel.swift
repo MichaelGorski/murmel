@@ -1,11 +1,20 @@
 import MurmelCore
 import SwiftUI
 
+/// What becomes of the words that are being spoken.
+enum Purpose: Equatable {
+    /// They go to the cursor.
+    case text
+    /// They say what should happen to the selected text.
+    case command
+    case note(Note.ID)
+}
+
 /// What the bar on the edge of the screen shows.
 @MainActor @Observable final class BarModel {
     enum Content: Equatable {
         case resting
-        case recording(isCommand: Bool)
+        case recording
         case working(String)
         case message(String)
     }
@@ -20,8 +29,10 @@ import SwiftUI
     private(set) var actions: [Action] = []
     /// Loudness of the last moments, 0 to 1, newest last.
     private(set) var levels = [Float](repeating: 0, count: 18)
-    /// While the microphone is on, nothing else may take the place of its sign and its buttons.
-    var isRecording = false
+    /// What the microphone is on for; nil while it is off.
+    var purpose: Purpose?
+    /// Nothing else may take the place of the sign and the buttons of a recording.
+    var isRecording: Bool { purpose != nil }
     var isHandsFree = false
     var isPaused = false
     /// Seconds recorded so far.
@@ -38,7 +49,7 @@ import SwiftUI
 
     /// `delay` keeps the bar quiet when the key was only pressed to type a character such as "@".
     func show(_ content: Content, after delay: Duration = .zero) {
-        if case .recording = content {} else if isRecording { return }
+        if content != .recording, isRecording { return }
         pending?.cancel()
         pending = nil
         guard delay > .zero else { return set(content) }
@@ -84,7 +95,7 @@ import SwiftUI
     }
 
     private func set(_ content: Content) {
-        if case .recording = content, self.content != content { levels = levels.map { _ in 0 } }
+        if content == .recording, self.content != content { levels = levels.map { _ in 0 } }
         actions = []
         self.content = content
     }

@@ -78,6 +78,7 @@ import UniformTypeIdentifiers
     func open(_ note: Note, in notes: Notes) {
         self.note = note
         self.notes = notes
+        notes.opened(self, for: note.id)
         seen = changeDate
         let content: NSAttributedString
         do { content = try notes.store.content(of: note) } catch {
@@ -104,6 +105,32 @@ import UniformTypeIdentifiers
         guard notes.save(NSAttributedString(attributedString: storage), to: note, keepsOld: changeDate != seen) else { return }
         isChanged = false
         seen = changeDate
+    }
+
+    func close() {
+        save()
+        if let note { notes?.closed(self, for: note.id) }
+    }
+
+    /// Spoken words go in behind the cursor and replace nothing. Returns false when this note cannot be changed.
+    func add(_ words: String) -> Bool {
+        guard view.isEditable else { return false }
+        let text = view.string as NSString, place = NSMaxRange(view.selectedRange())
+        let before = text.substring(to: place), after = text.substring(from: place)
+        let separator = NoteStyle.separator(after: before.last, isAtEnd: after.allSatisfy(\.isWhitespace))
+        // Before a word, but not before a comma.
+        let end = after.first.map { $0.isLetter || $0.isNumber } == true ? " " : ""
+        // In the middle of a heading they belong to it.
+        let attributes = separator == " " ? view.typingAttributes : NoteStyle.body
+        view.breakUndoCoalescing()
+        view.setSelectedRange(NSRange(location: place, length: 0))
+        // The view gives new text the look of what is being typed, whatever the text brings along.
+        view.typingAttributes = attributes
+        view.insertText(separator + NoteStyle.written(words) + end, replacementRange: view.selectedRange())
+        view.scrollRangeToVisible(view.selectedRange())
+        updateActive()
+        save()
+        return true
     }
 
     private var changeDate: Date? { note.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0.file.path))?[.modificationDate] as? Date } }

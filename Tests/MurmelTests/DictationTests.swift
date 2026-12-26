@@ -32,6 +32,8 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     var selection: String?
     var soundDays = 14
     private(set) var inserted: [Passage] = [], copied: [Passage] = [], chimes: [Chime] = [], asked: [String] = []
+    /// The notes that exist, and what was spoken into them.
+    var spoken: [Note.ID: [String]] = ["Idee": []]
     private(set) var returns = 0, isMuted = false, microphones = 0
     private var handler: SampleHandler?
 
@@ -56,6 +58,11 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
             insert: { [unowned self] in
                 guard mayInsert else { return false }
                 inserted.append($0)
+                return true
+            },
+            addToNote: { [unowned self] in
+                guard spoken[$1] != nil else { return false }
+                spoken[$1]!.append($0.plain)
                 return true
             },
             pressReturn: { [unowned self] in returns += 1 },
@@ -102,7 +109,7 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     let desk = Desk()
     desk.heard = ["ähm Wir treffen uns am Mittwoch."]
     desk.dictation.toggle()
-    #expect(desk.bar.content == .recording(isCommand: false) && desk.isMuted && desk.keys.hasEscape)
+    #expect(desk.bar.content == .recording && desk.isMuted && desk.keys.hasEscape)
     desk.hear()
     await until { desk.bar.levels.last! > 0 }
     #expect(desk.bar.isHandsFree && desk.bar.seconds == 1)
@@ -124,7 +131,7 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     desk.hear()
     try await Task.sleep(for: .milliseconds(320))
     // The bar waits a moment, because the key also types characters such as "@".
-    await until { desk.bar.content == .recording(isCommand: false) }
+    await until { desk.bar.content == .recording }
     desk.keys.handle(.up)
     await desk.done()
     #expect(desk.inserted.count == 1)
@@ -313,11 +320,11 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
 
 @MainActor @Test func theBarOfARecordingComesBackAfterAMessage() async {
     let bar = BarModel()
-    bar.show(.recording(isCommand: false))
-    bar.isRecording = true
+    bar.show(.recording)
+    bar.purpose = .text
     bar.interrupt("Broken", for: .milliseconds(20))
     #expect(bar.content == .message("Broken"))
-    await until { bar.content == .recording(isCommand: false) }
+    await until { bar.content == .recording }
 }
 
 @MainActor @Test func aPausedDictationCanBeFinished() async {
@@ -328,6 +335,78 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     desk.dictation.toggle()
     await desk.done()
     #expect(desk.inserted.count == 1 && !desk.bar.isPaused)
+}
+
+// MARK: Spoken notes
+
+@MainActor @Test func aSpokenNoteGoesIntoItsNote() async {
+    let desk = Desk()
+    var ended: [Note.ID] = []
+    desk.dictation.onNoteEnd = { ended.append($0) }
+    desk.dictation.speak(into: "Idee")
+    #expect(desk.bar.content == .recording && desk.bar.purpose == .note("Idee") && desk.bar.isHandsFree && desk.dictation.isBusy(with: "Idee"))
+    desk.hear()
+    // The user goes on in another app meanwhile.
+    desk.front = notes
+    desk.dictation.toggle()
+    #expect(desk.dictation.written == ["Idee"] && desk.dictation.isBusy(with: "Idee"))
+    await desk.done()
+    #expect(desk.spoken["Idee"] == ["Wir treffen uns am Mittwoch."] && desk.inserted.isEmpty && desk.copied.isEmpty)
+    #expect(desk.dictation.written.isEmpty && !desk.dictation.isBusy(with: "Idee") && ended == ["Idee"] && desk.bar.content == .resting)
+    // The words are safe a second time, with their sound.
+    #expect(desk.history.dictations.map(\.app) == ["Murmel"] && desk.history.sounds.count == 1)
+    // The next dictation goes to the cursor again.
+    desk.speak()
+    await desk.done()
+    #expect(desk.inserted.count == 1 && desk.spoken["Idee"]?.count == 1)
+}
+
+@MainActor @Test func aCancelledNoteCanBeBroughtBack() async throws {
+    let desk = Desk()
+    var ended = 0
+    desk.dictation.onNoteEnd = { _ in ended += 1 }
+    desk.dictation.speak(into: "Idee")
+    desk.hear()
+    desk.dictation.cancel()
+    #expect(ended == 1 && !desk.dictation.isBusy(with: "Idee"))
+    await until { !desk.bar.actions.isEmpty }
+    try desk.tap("Undo")
+    await desk.done()
+    #expect(desk.spoken["Idee"]?.count == 1 && desk.inserted.isEmpty)
+}
+
+@MainActor @Test func aNoteThatIsGoneGivesItsWordsToTheClipboard() async {
+    let desk = Desk()
+    desk.dictation.speak(into: "Idee")
+    desk.hear()
+    desk.spoken = [:]
+    desk.dictation.toggle()
+    await desk.done()
+    #expect(desk.copied.map(\.plain) == ["Wir treffen uns am Mittwoch."] && desk.bar.content == .message("The note is gone. Copied"))
+}
+
+/// Unlike a dictation, a note is still the right place after a long silence. And nothing is sent from it.
+@MainActor @Test func aForgottenNoteStillGetsItsWords() async {
+    let desk = Desk(silence: 0.05)
+    desk.heard = ["Milch kaufen. Press enter."]
+    desk.dictation.speak(into: "Idee")
+    desk.hear()
+    try? await Task.sleep(for: .milliseconds(80))
+    desk.hear([Float](repeating: 0, count: 1_600))
+    await until { !desk.dictation.isRecording }
+    await desk.done()
+    #expect(desk.spoken["Idee"] == ["Milch kaufen."] && desk.returns == 0 && desk.copied.isEmpty)
+}
+
+@MainActor @Test func aSecondRecordingDoesNotStartOverTheFirst() {
+    let desk = Desk()
+    desk.dictation.toggle()
+    desk.dictation.speak(into: "Idee")
+    #expect(desk.bar.purpose == .text && desk.microphones == 1)
+    let deaf = Desk()
+    deaf.hasMicrophone = false
+    deaf.dictation.speak(into: "Idee")
+    #expect(!deaf.dictation.isRecording && deaf.bar.purpose == nil && deaf.bar.content == .message("Broken"))
 }
 
 @MainActor @Test func aForgottenDictationEndsByItself() async {
@@ -387,7 +466,7 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     desk.bar.show(.working("Polish"))
     desk.bar.rest()
     desk.dictation.copyLast()
-    #expect(desk.bar.content == .recording(isCommand: false) && desk.copied.count == 1)
+    #expect(desk.bar.content == .recording && desk.copied.count == 1)
     desk.dictation.toggle()
     await desk.done()
     #expect(desk.bar.content == .resting && desk.inserted.count == 2)

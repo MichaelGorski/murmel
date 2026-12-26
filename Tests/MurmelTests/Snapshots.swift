@@ -188,7 +188,13 @@ private let pageSize = CGSize(width: 1180, height: 780)
     model.transformer.show(.init(before: "hey thomas ich brauch das angebot bis freitag", after: "Hallo Thomas, ich brauche das Angebot bitte bis Freitag.", transform: Transform.builtIn[0]))
     try await snapshot("changes", size: CGSize(width: 560, height: 420), ChangesWindow(model: model))
     let note = try #require(model.notes.create(with: "Einkauf\n☐\tMilch\n☑\tBrot"))
-    try await snapshot("note-window", size: CGSize(width: 420, height: 320), NoteWindow(model: model, id: note.id))
+    try await snapshot("note-window", size: CGSize(width: 420, height: 460), NoteWindow(model: model, id: note.id))
+    model.bar.purpose = .note(note.id)
+    model.bar.isHandsFree = true
+    model.bar.seconds = 12
+    model.bar.show(.recording)
+    for step in 0..<18 { model.bar.add(level: abs(sin(Float(step)))) }
+    try await snapshot("note-speaking", size: CGSize(width: 420, height: 460), NoteWindow(model: model, id: note.id))
 }
 
 @MainActor @Test func theBarShowsEveryState() async throws {
@@ -200,7 +206,7 @@ private let pageSize = CGSize(width: 1180, height: 780)
     bar.isHovered = true
     try await draw("hovered")
     bar.isHovered = false
-    bar.show(.recording(isCommand: false))
+    bar.show(.recording)
     for step in 0..<18 { bar.add(level: abs(sin(Float(step)))) }
     try await draw("hold")
     bar.isHandsFree = true
@@ -210,8 +216,14 @@ private let pageSize = CGSize(width: 1180, height: 780)
     try await draw("paused")
     bar.isPaused = false
     bar.isHandsFree = false
-    bar.show(.recording(isCommand: true))
+    bar.purpose = .command
+    bar.show(.recording)
     try await draw("command")
+    bar.purpose = .note("Idee")
+    bar.isHandsFree = true
+    try await draw("note")
+    bar.isHandsFree = false
+    bar.purpose = nil
     bar.show(.working("Writing"))
     try await draw("working")
     bar.tell("Shorter done", actions: [.init(title: "Changes") {}, .init(title: "Undo") {}])

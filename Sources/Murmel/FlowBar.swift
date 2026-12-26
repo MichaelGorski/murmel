@@ -208,11 +208,7 @@ struct FlowBarView: View {
 
     private var capsule: some View {
         content
-            .foregroundStyle(.white)
-            .background(Color(red: 0.055, green: 0.085, blue: 0.135).opacity(0.96), in: .rect(cornerRadius: 22))
-            .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(isSmall ? 0.35 : 0.16)) }
-            .shadow(color: .black.opacity(0.22), radius: 7, y: 2)
-            .contentShape(.rect(cornerRadius: 22))
+            .barShape(line: isSmall ? 0.35 : 0.16)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame($0) }
             .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global).onChanged { _ in onDrag(false) }.onEnded { _ in onDrag(true) })
             .contextMenu { menu }
@@ -230,7 +226,7 @@ struct FlowBarView: View {
             else {
                 Color.clear.frame(width: edge == .bottom ? 46 : 9, height: edge == .bottom ? 9 : 46).accessibilityLabel("Murmel")
             }
-        case .recording(let isCommand): speaking(isCommand: isCommand)
+        case .recording: SpeakingControls(model: model)
         case .working(let text):
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small).tint(.white)
@@ -272,7 +268,7 @@ struct FlowBarView: View {
             } label: { Image(systemName: "wand.and.sparkles").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).contentShape(.circle) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Transforms")
                 .onHover { if $0 { hint = "Rewrite the selected text" } }
-            button("New note" + label(shortcuts[.note]), "square.and.pencil") { model.newNote() }
+            button("Speak a note" + label(shortcuts[.note]), "note.text.badge.plus") { model.speakNote() }
             if recording == nil { button("Record a meeting" + label(shortcuts[.meeting]), "record.circle") { model.toggleMeeting() } }
         }
         .padding(4)
@@ -296,34 +292,8 @@ struct FlowBarView: View {
         model.requestWindow()
     }
 
-    // MARK: Speaking
-
-    private func speaking(isCommand: Bool) -> some View {
-        HStack(spacing: 10) {
-            if bar.isHandsFree { button("Cancel", "xmark") { model.dictation.cancel() } }
-            if isCommand { Label("Edit", systemImage: "wand.and.sparkles").font(.system(size: 12, weight: .medium)) }
-            HStack(spacing: 2.5) {
-                ForEach(bar.levels.indices, id: \.self) { index in
-                    Capsule().fill(bar.isPaused ? .white.opacity(0.35) : Theme.aqua).frame(width: 3, height: 4 + 22 * CGFloat(bar.isPaused ? 0 : bar.levels[index]))
-                }
-            }
-            .frame(height: 26).animation(.linear(duration: 0.08), value: bar.levels).accessibilityLabel("Murmel is listening")
-            if bar.isHandsFree {
-                Text(RecordingTime.text(bar.seconds)).font(.system(size: 12.5, weight: .medium).monospacedDigit())
-                button(bar.isPaused ? "Resume" : "Pause", bar.isPaused ? "play.fill" : "pause.fill") { model.dictation.togglePause() }
-                button("Finish", "checkmark", color: Theme.navy, fill: Theme.aqua) { model.dictation.toggle() }
-            }
-        }
-        .padding(.horizontal, bar.isHandsFree ? 5 : 16).frame(height: 42)
-    }
-
-    private func button(_ title: String, _ symbol: String, color: Color = .white, fill: Color = .clear, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 32, height: 32)
-                .background(fill == .clear && hint == title ? .white.opacity(0.14) : fill, in: .circle).contentShape(.circle)
-        }
-        .buttonStyle(.plain).onHover { if $0 { hint = title } else if hint == title { hint = nil } }
-        .accessibilityLabel(title)
+    private func button(_ title: String, _ symbol: String, color: Color = .white, run: @escaping () -> Void) -> some View {
+        BarButton(title: title, symbol: symbol, color: color, hint: $hint, run: run)
     }
 
     @ViewBuilder private var menu: some View {
@@ -335,5 +305,67 @@ struct FlowBarView: View {
             model.requestWindow()
             model.settings = .general
         }
+    }
+}
+
+// MARK: Speaking
+
+/// The sign that Murmel is listening, and the buttons for it. Also at the bottom of the note that is being spoken.
+struct SpeakingControls: View {
+    let model: AppModel
+    @State private var hint: String?
+
+    var body: some View {
+        let bar = model.bar
+        HStack(spacing: 10) {
+            if bar.isHandsFree { BarButton(title: "Cancel", symbol: "xmark", hint: $hint) { model.dictation.cancel() } }
+            switch bar.purpose {
+            case .command: Label("Edit", systemImage: "wand.and.sparkles").font(.system(size: 12, weight: .medium))
+            case .note: Label("Note", systemImage: "note.text").font(.system(size: 12, weight: .medium))
+            case .text, nil: EmptyView()
+            }
+            HStack(spacing: 2.5) {
+                ForEach(bar.levels.indices, id: \.self) { index in
+                    Capsule().fill(bar.isPaused ? .white.opacity(0.35) : Theme.aqua).frame(width: 3, height: 4 + 22 * CGFloat(bar.isPaused ? 0 : bar.levels[index]))
+                }
+            }
+            .frame(height: 26).animation(.linear(duration: 0.08), value: bar.levels).accessibilityLabel("Murmel is listening")
+            if bar.isHandsFree {
+                Text(RecordingTime.text(bar.seconds)).font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                BarButton(title: bar.isPaused ? "Resume" : "Pause", symbol: bar.isPaused ? "play.fill" : "pause.fill", hint: $hint) { model.dictation.togglePause() }
+                BarButton(title: "Finish", symbol: "checkmark", color: Theme.navy, fill: Theme.aqua, hint: $hint) { model.dictation.toggle() }
+            }
+        }
+        .padding(.horizontal, bar.isHandsFree ? 5 : 16).frame(height: 42)
+    }
+}
+
+struct BarButton: View {
+    let title: String
+    let symbol: String
+    var color = Color.white
+    var fill = Color.clear
+    /// The title of the button under the pointer.
+    @Binding var hint: String?
+    let run: () -> Void
+
+    var body: some View {
+        Button(action: run) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 32, height: 32)
+                .background(fill == .clear && hint == title ? .white.opacity(0.14) : fill, in: .circle).contentShape(.circle)
+        }
+        .buttonStyle(.plain).onHover { if $0 { hint = title } else if hint == title { hint = nil } }
+        .accessibilityLabel(title)
+    }
+}
+
+extension View {
+    /// The dark capsule of the bar.
+    func barShape(line: Double = 0.16) -> some View {
+        foregroundStyle(.white)
+            .background(Color(red: 0.055, green: 0.085, blue: 0.135).opacity(0.96), in: .rect(cornerRadius: 22))
+            .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(line)) }
+            .shadow(color: .black.opacity(0.22), radius: 7, y: 2)
+            .contentShape(.rect(cornerRadius: 22))
     }
 }

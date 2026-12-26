@@ -251,12 +251,37 @@ private func event(_ id: String, in seconds: TimeInterval, link: String? = nil) 
     #expect(model.insights.words == 0)
 }
 
+/// Without a microphone, the note is there to be typed.
+@MainActor @Test func aNoteWithoutAMicrophoneIsWritten() throws {
+    struct Broken: LocalizedError { var errorDescription: String? { "Broken" } }
+    let library = temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let model = AppModel(library: library, microphone: { _ in throw Broken() })
+    model.speakNote()
+    #expect(model.notes.all.count == 1 && model.noteTakesFocus && model.bar.content == .message("Broken"))
+}
+
 @MainActor @Test func shortcutsDoWhatTheySay() async throws {
     let library = temporaryLibrary()
     defer { try? FileManager.default.removeItem(at: library) }
-    let model = AppModel(library: library)
+    var microphones = 0
+    let model = AppModel(library: library, microphone: { _ in
+        microphones += 1
+        return { microphones -= 1 }
+    })
+    // One press opens a note and listens, the next one finishes it.
     model.perform(.note)
-    #expect(model.notes.all.count == 1 && model.noteRequest == model.notes.all[0].id)
+    let note = try #require(model.notes.all.first)
+    #expect(model.notes.all.count == 1 && model.noteRequest == note.id && !model.noteTakesFocus)
+    #expect(model.bar.purpose == .note(note.id) && microphones == 1)
+    model.perform(.note)
+    #expect(model.notes.all.count == 1 && model.bar.purpose == nil)
+    await until { microphones == 0 && !model.dictation.isBusy(with: note.id) }
+    // Nothing was said. The window is still open for typing, and without a word the note goes with it.
+    #expect(model.notes.all.count == 1)
+    model.notes.inWindows.remove(note.id)
+    model.tidy(note.id)
+    #expect(model.notes.all.isEmpty)
     model.perform(.changes)
     #expect(model.changesRequests == 1)
     // Pasting waits until the keys are up.
