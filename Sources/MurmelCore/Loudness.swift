@@ -27,18 +27,6 @@ public enum Loudness {
     }
 }
 
-/// Keeps a recording that could not be transcribed.
-public enum RescuedAudio {
-    public static func save(_ samples: [Float], folder: URL = Folders.library) throws -> URL {
-        let folder = folder.appending(path: "Rescued", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))-\(minute: .twoDigits)-\(second: .twoDigits)", timeZone: .current, calendar: .current))
-        let file = folder.appending(path: "\(name).wav")
-        try WaveFile.data(samples).write(to: file)
-        return file
-    }
-}
-
 /// 16 kHz mono, 16 bit.
 public enum WaveFile {
     public static func data(_ samples: [Float]) -> Data {

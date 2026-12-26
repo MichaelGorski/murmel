@@ -12,22 +12,40 @@ public enum Folders {
 
 /// One dictation. `raw` is what was heard, `text` what was inserted.
 public struct Dictation: Codable, Sendable, Identifiable, Equatable {
+    /// Why there is no text. The sound can still become one.
+    public enum State: String, Codable, Sendable { case cancelled, failed }
+
     public var id: Date { date }
     public let date: Date
-    public let app: String?
-    public let raw: String
-    public let text: String
+    public var app: String?
+    /// The bundle identifier of the app.
+    public var bundle: String?
+    public var raw: String
+    public var text: String
+    /// How long the user spoke.
+    public var seconds: Double?
+    /// How many words Murmel changed.
+    public var edits: Int?
+    public var state: State?
 
-    public init(date: Date, app: String?, raw: String, text: String) {
+    public init(
+        date: Date, app: String?, bundle: String? = nil, raw: String, text: String, seconds: Double? = nil, edits: Int? = nil, state: State? = nil
+    ) {
         // The file keeps whole seconds, and the date is also what a project knows a dictation by.
         self.date = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
         self.app = app
+        self.bundle = bundle
         self.raw = raw
         self.text = text
+        self.seconds = seconds
+        self.edits = edits
+        self.state = state
     }
+
+    public var wordCount: Int { text.split(whereSeparator: \.isWhitespace).count }
 }
 
-/// All dictations, one JSON object per line. Lines are only ever added.
+/// All dictations, one JSON object per line. A later line for the same moment replaces the earlier one.
 public struct DictationLog: Sendable {
     private let file: URL
 
@@ -42,8 +60,54 @@ public struct DictationLog: Sendable {
 
     /// Newest first. A damaged line, for example after a power cut, is skipped.
     public func all() -> [Dictation] {
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        return data.split(separator: UInt8(ascii: "\n")).reversed().compactMap { try? JSON.decoder.decode(Dictation.self, from: $0) }
+        var found: [Date: Dictation] = [:]
+        for line in lines() {
+            if let dictation = Self.read(line) { found[dictation.date] = dictation }
+        }
+        return found.values.sorted { $0.date > $1.date }
+    }
+
+    /// Takes every line of this dictation out of the file. All other lines stay exactly as they are.
+    public func remove(_ date: Date) throws {
+        let kept = lines().filter { Self.read($0)?.date != date }
+        try Data(kept.joined(separator: Data("\n".utf8)) + (kept.isEmpty ? Data() : Data("\n".utf8))).write(to: file, options: .atomic)
+    }
+
+    private func lines() -> [Data] { ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n")) }
+    private static func read(_ line: Data) -> Dictation? { try? JSON.decoder.decode(Dictation.self, from: line) }
+}
+
+/// The sound of the last dictations, so that they can be played, written again and recovered.
+public struct DictationSounds: Sendable {
+    private let folder: URL
+    /// In UTC, so that a journey to another time zone does not separate a sound from its text.
+    private static let name = Date.ISO8601FormatStyle(timeSeparator: .omitted, timeZone: .gmt)
+
+    public init(folder: URL = Folders.library) {
+        self.folder = folder.appending(path: "Dictations", directoryHint: .isDirectory)
+    }
+
+    public func file(_ date: Date) -> URL { folder.appending(path: "\(date.formatted(Self.name)).m4a") }
+
+    public func save(_ samples: [Float], for date: Date) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try SoundFile.write([WaveFile.pcm(samples)], to: file(date), bitRate: 32_000)
+    }
+
+    public func samples(for date: Date) throws -> [Float] { try SoundFile.samples(file(date)) }
+
+    /// The moments that have a sound.
+    public func all() -> Set<Date> {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return Set(files.filter { $0.hasSuffix(".m4a") }.compactMap { try? Date(String($0.dropLast(4)), strategy: Self.name) })
+    }
+
+    public func remove(_ date: Date) throws {
+        if FileManager.default.fileExists(atPath: file(date).path) { try FileManager.default.removeItem(at: file(date)) }
+    }
+
+    public func removeOlder(than days: Int, now: Date = .now) {
+        for date in all() where now.timeIntervalSince(date) > Double(days) * 86_400 { try? remove(date) }
     }
 }
 

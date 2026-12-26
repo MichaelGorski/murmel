@@ -103,12 +103,12 @@ import os
             raw = try await engines.speech().transcribe(samples)
         } catch {
             Logger(subsystem: "Murmel", category: "dictation").error("\(error.localizedDescription)")
-            let kept = (try? RescuedAudio.save(samples)) != nil
+            let kept = (try? DictationSounds().save(samples, for: .now)) != nil
             return pill.show(.message(kept ? "Not transcribed. The recording is saved." : "Not transcribed"))
         }
         guard !raw.isEmpty else {
             // A cough is not worth a message, a sentence is.
-            guard samples.count > 3 * SpeechEngine.sampleRate, (try? RescuedAudio.save(samples)) != nil else { return hidePill() }
+            guard samples.count > 3 * SpeechEngine.sampleRate, (try? DictationSounds().save(samples, for: .now)) != nil else { return hidePill() }
             return pill.show(.message("No words recognised. The recording is saved."))
         }
         var text = raw

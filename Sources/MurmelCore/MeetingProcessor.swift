@@ -95,7 +95,7 @@ public enum MeetingProcessor {
         let count = max(me.count, others.count) / 2
         if keep, count > 0 {
             let part = meeting.folder.appending(path: "audio.part.m4a")
-            try writeSound(me, others, to: part)
+            try SoundFile.write([me, others], to: part)
             // The raw tracks go only when the new file is really complete.
             let written = try AVAudioFile(forReading: part).length
             guard abs(Int(written) - count) < SpeechEngine.sampleRate else { throw CocoaError(.fileWriteUnknown) }
@@ -103,29 +103,6 @@ public enum MeetingProcessor {
             try FileManager.default.moveItem(at: part, to: meeting.audio)
         }
         for track in Meeting.Track.allCases { try? FileManager.default.removeItem(at: meeting.recording(track)) }
-    }
-
-    /// `left` and `right` are bare 16 bit samples.
-    private static func writeSound(_ left: Data, _ right: Data, to url: URL) throws {
-        let file = try AVAudioFile(
-            forWriting: url,
-            settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: SpeechEngine.sampleRate, AVNumberOfChannelsKey: 2,
-                AVEncoderBitRateKey: 48_000,
-            ])
-        let count = max(left.count, right.count) / 2, size = 1 << 16
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(size)) else { return }
-        for start in stride(from: 0, to: count, by: size) {
-            let length = min(size, count - start)
-            buffer.frameLength = AVAudioFrameCount(length)
-            for (channel, data) in [left, right].enumerated() {
-                let samples = WaveFile.samples(pcm: data.dropFirst(2 * start).prefix(2 * length))
-                let target = buffer.floatChannelData![channel]
-                for index in 0..<length { target[index] = index < samples.count ? samples[index] : 0 }
-            }
-            try file.write(from: buffer)
-        }
-        file.close()
     }
 
     private static func samples(_ meeting: Meeting, _ track: Meeting.Track) throws -> [Float] {
