@@ -37,7 +37,7 @@ import os
         switch action {
         case .start: start()
         case .finish: finish()
-        case .cancel:
+        case .cancel, .discard:
             current?.microphone.stop()
             current = nil
             pill.hide()
@@ -112,7 +112,7 @@ import os
             return pill.show(.message("No words recognised. The recording is saved."))
         }
         var text = raw
-        if let engine = try? await engines.cleanup() { text = await Cleanup.run(raw, words: WordList().words(), on: engine) }
+        if let engine = try? await engines.cleanup() { text = await Cleanup.run(raw, words: WordList.spellings(WordList().entries()), on: engine) }
 
         let entry = Dictation(date: .now, app: app?.localizedName, raw: raw, text: text)
         do { try log.add(entry) } catch {

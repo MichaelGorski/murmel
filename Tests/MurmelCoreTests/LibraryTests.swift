@@ -22,17 +22,6 @@ func temporaryFolder() -> URL {
     #expect(log.all() == [second, first])
 }
 
-@Test func dictionaryIgnoresCommentsAndKeepsEdits() throws {
-    let folder = temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let list = WordList(folder: folder)
-    try list.createIfMissing()
-    #expect(list.words().isEmpty)
-    try Data("# Namen\n  Zorvia \n\nKubernetes\n".utf8).write(to: list.file)
-    try list.createIfMissing()
-    #expect(list.words() == ["Zorvia", "Kubernetes"])
-}
-
 private func dictation(_ seconds: TimeInterval, _ text: String) -> Dictation {
     Dictation(date: Date(timeIntervalSince1970: seconds), app: "Mail", raw: text, text: text)
 }

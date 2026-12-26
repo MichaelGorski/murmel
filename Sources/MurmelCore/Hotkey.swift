@@ -8,10 +8,16 @@ public struct Hotkey: Sendable {
         /// Any other key. The hotkey also types characters such as "@" and "€" on a German keyboard.
         case otherKey
         case escape
+        /// A click on the bar or the shortcut for hands-free.
+        case toggle
     }
 
     public enum Action: Sendable {
-        case start, finish, cancel
+        case start, finish
+        /// The user threw the dictation away and may want it back.
+        case cancel
+        /// It was never meant as a dictation.
+        case discard
     }
 
     public enum State: Sendable, Equatable {
@@ -37,11 +43,20 @@ public struct Hotkey: Sendable {
         case (.idle, .down):
             state = .holding(since: time)
             return .start
+        case (.idle, .toggle):
+            state = .handsFree
+            return .start
         case (.idle, _):
             return nil
         case (_, .escape):
             state = .idle
             return .cancel
+        case (.holding, .toggle):
+            state = .handsFree
+            return nil
+        case (_, .toggle):
+            state = .idle
+            return .finish
 
         case (.holding(let since), .up) where time - since < Self.tapLimit:
             state = .handsFree
@@ -51,7 +66,7 @@ public struct Hotkey: Sendable {
             return .finish
         case (.holding(let since), .otherKey) where time - since < Self.characterLimit:
             state = .idle
-            return .cancel
+            return .discard
         case (.holding, .otherKey):
             return nil
 

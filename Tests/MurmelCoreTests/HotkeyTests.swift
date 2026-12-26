@@ -17,7 +17,7 @@ private func actions(_ events: [(Hotkey.Event, TimeInterval)]) -> [Hotkey.Action
 
 @Test func typingASpecialCharacterDoesNotDictate() {
     // Right Option and L is "@". The late release must not do anything either.
-    #expect(actions([(.down, 0), (.otherKey, 0.1), (.up, 0.2)]) == [.start, .cancel, nil])
+    #expect(actions([(.down, 0), (.otherKey, 0.1), (.up, 0.2)]) == [.start, .discard, nil])
 }
 
 @Test func aKeyTouchedLaterDoesNotThrowTheDictationAway() {
@@ -40,4 +40,17 @@ private func actions(_ events: [(Hotkey.Event, TimeInterval)]) -> [Hotkey.Action
 
 @Test func lostReleaseEndsWithTheNextPress() {
     #expect(actions([(.down, 0), (.down, 5), (.up, 5.1), (.down, 6)]) == [.start, .finish, nil, .start])
+}
+
+@Test func aClickOnTheBarStartsAndEndsHandsFree() {
+    #expect(actions([(.toggle, 0), (.otherKey, 1), (.toggle, 5)]) == [.start, nil, .finish])
+    // Started with the bar, ended with the key, and the other way round.
+    #expect(actions([(.toggle, 0), (.down, 5), (.up, 5.1)]) == [.start, nil, .finish])
+    #expect(actions([(.down, 0), (.up, 0.1), (.toggle, 5)]) == [.start, nil, .finish])
+    // While the key is held, it turns into hands-free.
+    #expect(actions([(.down, 0), (.toggle, 0.5), (.up, 2), (.toggle, 5)]) == [.start, nil, nil, .finish])
+}
+
+@Test func typingIsNotACancelledDictation() {
+    #expect(actions([(.down, 0), (.otherKey, 0.2)]) == [.start, .discard])
 }

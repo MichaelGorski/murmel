@@ -67,7 +67,7 @@ struct GeneralSettings: View {
                 LabeledContent("Names and terms") {
                     Button("Edit Dictionary…") {
                         let list = WordList()
-                        try? list.createIfMissing()
+                        try? list.remove([])
                         NSWorkspace.shared.open(list.file)
                     }
                 }

@@ -111,27 +111,6 @@ public struct DictationSounds: Sendable {
     }
 }
 
-/// The user's own spellings, one per line in a text file that any editor can open.
-public struct WordList: Sendable {
-    public let file: URL
-
-    public init(folder: URL = Folders.library) {
-        file = folder.appending(path: "dictionary.txt")
-    }
-
-    public func words() -> [String] {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
-        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-    }
-
-    public func createIfMissing() throws {
-        guard !FileManager.default.fileExists(atPath: file.path) else { return }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("# Names and terms Murmel should spell exactly like this, one per line.\n".utf8).write(to: file)
-    }
-}
-
 enum JSON {
     /// Adds one line. If the last one was cut off, for example by a full disk, the new one still starts on its own line.
     static func add(_ value: some Encodable, to file: URL) throws {

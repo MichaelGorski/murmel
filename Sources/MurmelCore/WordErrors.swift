@@ -7,8 +7,9 @@ public enum WordErrors {
     }
 
     /// The fewest insertions, deletions and substitutions that turn `heard` into `reference`.
-    public static func count(reference: String, heard: String) -> Int {
-        let a = words(reference), b = words(heard)
+    public static func count(reference: String, heard: String) -> Int { distance(words(reference), words(heard)) }
+
+    static func distance<Item: Equatable>(_ a: [Item], _ b: [Item]) -> Int {
         var row = Array(0...b.count)
         for i in a.indices {
             var diagonal = row[0]
