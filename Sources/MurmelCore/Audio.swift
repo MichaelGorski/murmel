@@ -86,19 +86,23 @@ final class Resampler: @unchecked Sendable {
     func cancel() { task?.cancel() }
 }
 
-/// The current input device. Follows the user to another microphone while it runs.
+/// The chosen input device or, without a choice or without that device, the one macOS uses. Follows the user to another
+/// microphone while it runs.
 @MainActor public final class Microphone {
     public enum Failure: Error, LocalizedError {
         case none
         public var errorDescription: String? { "No microphone found." }
     }
 
+    private let device: String?
     private let handler: SampleHandler
     private var engine: AVAudioEngine?
     private var observer: (any NSObjectProtocol)?
     private let reopening: Reopening
 
-    public init(onProblem: @escaping @MainActor (String?) -> Void = { _ in }, _ handler: @escaping SampleHandler) {
+    /// `device` is the id of an `InputDevice`.
+    public init(device: String? = nil, onProblem: @escaping @MainActor (String?) -> Void = { _ in }, _ handler: @escaping SampleHandler) {
+        self.device = device
         self.handler = handler
         reopening = Reopening(onProblem)
     }
@@ -106,6 +110,7 @@ final class Resampler: @unchecked Sendable {
     public func start() throws {
         close()
         let engine = AVAudioEngine()
+        if let device = device.flatMap(InputDevice.device) { engine.inputNode.withAUAudioUnit { try? $0.setDeviceID(device) } }
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.none }
         try Self.listen(to: engine.inputNode, format: format, handler: handler)

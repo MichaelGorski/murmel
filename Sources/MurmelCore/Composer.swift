@@ -12,6 +12,8 @@ public struct Composer: Sendable {
     public var words: [WordEntry]
     public var snippets: [Snippet]
     public var style: StyleSettings
+    /// The request of a transform that runs on everything.
+    public var always: String?
 
     public init(words: [WordEntry], snippets: [Snippet], style: StyleSettings) {
         self.words = words
@@ -65,6 +67,10 @@ public struct Composer: Sendable {
     }
 
     private func instructions(for group: AppGroup) -> String? {
+        if let always {
+            let rules = group == .code ? "" : style.rules[group] ?? ""
+            return rules.isEmpty ? always : "\(always)\nFollow these rules of the author:\n\(rules)"
+        }
         guard group != .code else { return nil }
         let rules = style.rules[group]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let medium = "Make the text clearer and shorter where it rambles. Keep the meaning, every fact, the language, the tone and the form of address."

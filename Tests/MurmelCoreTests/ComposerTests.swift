@@ -201,3 +201,19 @@ private func composed(_ raw: String, app: String? = nil, _ change: (inout Compos
     try style.save(to: folder)
     #expect(StyleSettings.load(from: folder) == style)
 }
+
+@Test func aTransformCanRunOnEverything() async {
+    var composer = Composer(words: [], snippets: [], style: StyleSettings())
+    #expect(!composer.needsRewrite(app: "com.apple.mail"))
+    composer.always = "Make it short."
+    #expect(composer.needsRewrite(app: "com.apple.mail"))
+    #expect(composer.needsRewrite(app: "com.apple.Terminal"))
+    let result = await composer.compose("Das ist ein langer Text.", app: "com.apple.mail", clean: { text, _ in text }) { text, instructions in
+        instructions.contains("Make it short.") ? "Kurz." : text
+    }
+    #expect(result.passage.plain == "Kurz.")
+    // When the model fails, the text arrives as it was.
+    struct Broken: Error {}
+    let kept = await composer.compose("Das bleibt.", app: nil, clean: { text, _ in text }) { _, _ in throw Broken() }
+    #expect(kept.passage.plain == "Das bleibt.")
+}
