@@ -41,3 +41,11 @@ func answersAreUnwrapped(text: String, answer: String, expected: String) {
     #expect(changes.compactMap { if case .added = $0 { nil } else { $0.text } }.joined() == old)
     #expect(changes.compactMap { if case .removed = $0 { nil } else { $0.text } }.joined() == new)
 }
+
+@Test func theModelIsToldWhatItMustKeep() {
+    #expect(Rewriter.keeping("kannst du das mal checken und dann nochmal laufen lassen").contains("German") )
+    #expect(Rewriter.keeping("kannst du das mal checken und dann nochmal laufen lassen").contains("keep du"))
+    #expect(Rewriter.keeping("Ich wollte Ihnen nur kurz schreiben, dass die Lieferung später kommt.").contains("keep Sie"))
+    let english = Rewriter.keeping("Please send me the invoice by Thursday.")
+    #expect(english.contains("English") && !english.contains("keep"))
+}

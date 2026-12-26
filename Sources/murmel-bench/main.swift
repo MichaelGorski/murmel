@@ -14,12 +14,18 @@ case ("meeting", 2), ("meeting", 3):
 case ("summary", 3...):
     try await benchSummary(
         URL(filePath: arguments[1]), arguments.dropFirst(2).map { URL(filePath: $0, directoryHint: .isDirectory) })
+case ("rewrite", 3):
+    try await benchRewrite(URL(filePath: arguments[1]), URL(filePath: arguments[2]))
+case ("ask", 3):
+    try await benchAsk(URL(filePath: arguments[1]), URL(filePath: arguments[2], directoryHint: .isDirectory))
 default:
     print("""
         usage: murmel-bench audio <nano|large> <folder with .wav files and optional *.trans.txt references>
                murmel-bench text <cases.json>
                murmel-bench meeting <folder made by Tests/Fixtures/meeting/build.py> [call|room|mixed]
                murmel-bench summary <model.gguf> <folder with script.json and facts.json>...
+               murmel-bench rewrite <model.gguf> <transform-cases.json>
+               murmel-bench ask <model.gguf> <folder with ask-cases.json and the test meetings>
         """)
     exit(2)
 }

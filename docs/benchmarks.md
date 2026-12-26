@@ -64,3 +64,16 @@ These are synthetic voices without background noise. Real calls will be harder.
 | Gemma 4 26B A4B, QAT Q4_0 | 12/17 | 13/23 | 11 s, 9 s | 14.4 GB |
 
 Gemma writes well but leaves out whole subjects; asked expressly for completeness it reaches 14/17 and 16/23. The 9B model finds as many of the known facts as the 4B model, but it reports the decision against dark mode, which the 4B model misses, and more detail (38 points instead of 30 in the English meeting). No model invented a number in these runs.
+
+## Transforms and questions
+
+`murmel-bench rewrite <model> Tests/Fixtures/transform-cases.json`: 20 texts (Polish, Prompt, Shorten, List, Translate, spoken commands, own rules), each checked for what must stay, what must not appear, and length. With the first version of the requests:
+
+| Model | Passed | Median time | Loading |
+|---|---:|---:|---:|
+| **Qwen3.5 9B, Q4_K_M** | 18/20 | 1.1 s | 2.8 s |
+| Qwen3.5 4B, Q4_K_M | 18/20 | 0.7 s | 1.3 s |
+
+The numbers hide a difference that reading the answers shows: the 4B model turned "ob du das Angebot schon hast" into "wolltest du das Angebot schon haben". The 9B model is on the disk for the summaries anyway, so Murmel uses it. After naming the language and the form of address in the request, it passes 20/20, median 1.3 s.
+
+`murmel-bench ask <model> Tests/Fixtures`: 12 questions to the two test meetings, two dictations and a note, some in the other language than the source, two without an answer in the library. 12/12, 2 to 6 s each. The time in a question ("gestern", "last week", "im November") is read by plain code, because the model took the wrong days in 3 of 12 cases.

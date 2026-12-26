@@ -17,6 +17,18 @@ private struct Facts: Decodable {
     let tasks: [Task]
 }
 
+func readScript(_ folder: URL) throws -> (transcript: Transcript, info: (start: Date, notes: String, people: [String])) {
+    let script = try JSONDecoder().decode(Script.self, from: Data(contentsOf: folder.appending(path: "script.json")))
+    var people = [script.me]
+    for line in script.lines where !people.contains(line[0]) { people.append(line[0]) }
+    let transcript = Transcript(
+        speakers: people.indices.map { Speaker(id: $0, name: $0 == 0 ? script.me : nil) },
+        turns: script.lines.enumerated().map {
+            Turn(id: $0 + 1, speaker: people.firstIndex(of: $1[0])!, start: Double($0) * 6, end: Double($0) * 6 + 5, text: $1[1])
+        })
+    return (transcript, (try Date(script.start, strategy: .iso8601), script.notes, people))
+}
+
 /// Summarises test meetings (folders with script.json and facts.json) and counts the facts that arrive in the right place.
 func benchSummary(_ model: URL, _ folders: [URL]) async throws {
     let clock = ContinuousClock()
@@ -24,15 +36,9 @@ func benchSummary(_ model: URL, _ folders: [URL]) async throws {
     let engine = try TextEngine(model, contextTokens: 32_768)
     print("loaded \(model.lastPathComponent) in \(clock.now - start)")
     for folder in folders {
-        let script = try JSONDecoder().decode(Script.self, from: Data(contentsOf: folder.appending(path: "script.json")))
         let facts = try JSONDecoder().decode(Facts.self, from: Data(contentsOf: folder.appending(path: "facts.json")))
-        var people = [script.me]
-        for line in script.lines where !people.contains(line[0]) { people.append(line[0]) }
-        var transcript = Transcript(
-            speakers: people.indices.map { Speaker(id: $0, name: $0 == 0 ? script.me : nil) },
-            turns: script.lines.enumerated().map {
-                Turn(id: $0 + 1, speaker: people.firstIndex(of: $1[0])!, start: Double($0) * 6, end: Double($0) * 6 + 5, text: $1[1])
-            })
+        var (transcript, script) = try readScript(folder)
+        let people = script.people
         start = clock.now
         transcript.speakers = try await Summarizer.nameSpeakers(transcript, on: engine)
         let naming = clock.now - start
@@ -41,7 +47,7 @@ func benchSummary(_ model: URL, _ folders: [URL]) async throws {
             continue
         }
         start = clock.now
-        let info = MeetingInfo(title: "", start: try Date(script.start, strategy: .iso8601))
+        let info = MeetingInfo(title: "", start: script.start)
         let summary = try await Summarizer.summarize(transcript, info: info, notes: script.notes, on: engine)
         print("== \(folder.lastPathComponent): names \(naming), summary \(clock.now - start)\n\(summary.markdown(transcript))")
 

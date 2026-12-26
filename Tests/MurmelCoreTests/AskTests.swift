@@ -71,15 +71,42 @@ private let library = [
     #expect(try Ask.parse(#"{"found": false, "points": []}"#, excerpts: library).points.isEmpty)
 }
 
-@Test func timesOfTheModelAreChecked() throws {
-    let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
-    let query = try Ask.parseQuery(#"{"words": ["Server", "server", "Umzug"], "from": "2026-12-01", "to": "2026-12-24"}"#, question: "Was war mit dem Server?", timeZone: berlin)
-    #expect(query.words == ["server", "umzug"])
-    let time = try #require(query.time)
-    #expect(time.contains(try Date("2026-12-24T20:00:00Z", strategy: .iso8601)))
-    #expect(!time.contains(try Date("2026-12-25T10:00:00Z", strategy: .iso8601)))
-    #expect(try Ask.parseQuery(#"{"words": [], "from": "", "to": ""}"#, question: "Server?", timeZone: berlin).time == nil)
-    #expect(try Ask.parseQuery(#"{"words": [], "from": "2026-12-24", "to": "2026-12-01"}"#, question: "Server?", timeZone: berlin).time == nil)
+@Test(arguments: [
+    ("Was habe ich gestern diktiert?", "2026-12-23", "2026-12-23"),
+    ("What did I dictate today?", "2026-12-24", "2026-12-24"),
+    ("Was war vorgestern los?", "2026-12-22", "2026-12-22"),
+    ("Was haben wir letzte Woche besprochen?", "2026-12-14", "2026-12-20"),
+    ("What did we decide this week?", "2026-12-21", "2026-12-27"),
+    ("Was kam im letzten Monat dazu?", "2026-11-01", "2026-11-30"),
+    ("Worum ging es im November?", "2026-11-01", "2026-11-30"),
+    ("What did Tom say in January?", "2026-01-01", "2026-01-31"),
+    ("Was war am 3. Dezember?", "2026-12-03", "2026-12-03"),
+    ("What happened on December 3?", "2026-12-03", "2026-12-03"),
+    ("Was war am Montag?", "2026-12-21", "2026-12-21"),
+    ("Was war am Donnerstag?", "2026-12-17", "2026-12-17"),  // today is a Thursday, so the last one is meant
+    ("Was haben wir in den letzten drei Tagen gemacht?", "2026-12-22", "2026-12-24"),
+    ("What did I note in the last 2 weeks?", "2026-12-11", "2026-12-24"),
+])
+func aTimeInTheQuestionIsUnderstood(question: String, from: String, to: String) throws {
+    var calendar = Calendar(identifier: .iso8601)
+    calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let time = try #require(Ask.time(in: question, now: try Date("2026-12-24T17:00:00Z", strategy: .iso8601), calendar: calendar))
+    let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
+    #expect(time.lowerBound.formatted(style) == from)
+    #expect(time.upperBound.formatted(style) == to)
+}
+
+@Test(arguments: [
+    "Was sollte Jonas bis Freitag machen?", "Who writes the release notes by Friday?", "Wo steht der Router?", "May I ask who pays?",
+    "Wann ist der 4. März?", "Bis wann im März liefern wir?",
+])
+func aDateThatIsTheSubjectDoesNotLimitTheSearch(question: String) throws {
+    // On 24 December the coming March lies ahead, and nobody has said anything there yet.
+    #expect(Ask.time(in: question, now: try Date("2026-12-24T17:00:00Z", strategy: .iso8601), calendar: Calendar(identifier: .iso8601)) == nil)
+}
+
+@Test func theModelOnlyAddsWords() throws {
+    #expect(try Ask.words(#"{"words": ["Server", "server", "Umzug", "das"]}"#, question: "Was war mit dem Server?") == ["server", "umzug"])
 }
 
 @Test func questionsAreKept() throws {

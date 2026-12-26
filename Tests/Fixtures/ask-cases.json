@@ -1,0 +1,22 @@
+{
+"dictations":[
+ {"date":"2027-02-20T09:00:00Z","text":"Denk dran, den Zahnarzt anzurufen, der Termin am 3. März passt nicht."},
+ {"date":"2027-02-23T15:00:00Z","text":"Hi Sandra, the Lisbon flat is booked from 12 to 19 June, 840 euros in total. Can you take care of the car?"}
+],
+"notes":[
+ {"date":"2027-02-10T12:00:00Z","title":"WLAN im Büro","text":"WLAN im Büro\nNetz: werkstatt-gast\nDer Router steht im Flur neben der Garderobe, Neustart dauert zwei Minuten."}
+],
+"questions":[
+ {"id":"budget","ask":"Wie viel Budget haben wir für die Webseite?","must":["14.000|vierzehntausend|14 000"],"source":"meeting"},
+ {"id":"photos","ask":"Wer macht die Fotos?","must":["offen|noch nicht|keine Entscheidung|nicht entschieden"],"source":"meeting"},
+ {"id":"cross-language","ask":"Wann kommt der Absturz-Fix raus?","must":["4.|vierten|vierte"],"never":["9. März","neunten"],"source":"meeting-en"},
+ {"id":"release-notes","ask":"Who writes the release notes and by when?","must":["Priya","third|3"],"source":"meeting-en"},
+ {"id":"customer","ask":"What did we promise Hartmann?","must":["fourth|4"],"source":"meeting-en"},
+ {"id":"testserver","ask":"Was sollte Jonas bis Freitag machen?","must":["Testserver|Test-Server"],"source":"meeting"},
+ {"id":"cost","ask":"How much does the crash reporting tool cost?","must":["290"],"source":"meeting-en"},
+ {"id":"dictation","ask":"Wann sind wir in Lissabon und was kostet das?","must":["12","19","840"],"source":"dictation"},
+ {"id":"note","ask":"Wo steht der Router?","must":["Flur|Garderobe"],"source":"note"},
+ {"id":"yesterday","ask":"What did I dictate yesterday?","must":["Lisbon|Sandra"],"never":["Zahnarzt","dentist"],"source":"dictation"},
+ {"id":"unknown","ask":"Wie heißt der Steuerberater von Anna?","must":[],"source":null},
+ {"id":"unknown-en","ask":"What is the capital of France?","must":[],"never":["Paris"],"source":null}
+]}
