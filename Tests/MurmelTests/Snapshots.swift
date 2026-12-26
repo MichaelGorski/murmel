@@ -119,7 +119,7 @@ private func words(_ count: Int) -> String { Array(repeating: "Wort", count: cou
     let model = AppModel(library: library, dictations: dictations, calendar: calendar)
     await model.meetings.load()
     let first = try #require(model.notes.create(with: "Ideen für den Start\n•\tKurzes Video mit Anna\n•\tNewsletter am 16. Februar\n☐\tFotos bestellen\n☑\tTexte freigeben"))
-    _ = model.notes.create(with: "Fragen an die Steuerberaterin\nUmsatzsteuer für Kunden in der Schweiz?")
+    _ = model.notes.create(with: "Fragen an den Steuerberater\nUmsatzsteuer für Kunden in der Schweiz?")
     model.notes.pin(first)
 
     let website = try #require(model.projects.create("Website")), office = try #require(model.projects.create("Praxis Weber")), app = try #require(model.projects.create("Murmel"))
