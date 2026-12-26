@@ -1,0 +1,117 @@
+import AppKit
+import Carbon.HIToolbox
+import MurmelCore
+import Testing
+@testable import Murmel
+
+private let rightOption = CGKeyCode(kVK_RightOption), space = CGKeyCode(kVK_Space)
+
+@MainActor private func monitor(_ key: DictationKey = .rightOption) -> (KeyMonitor, () -> [Hotkey.Action]) {
+    let monitor = KeyMonitor(escape: nil)
+    monitor.key = key
+    var actions: [Hotkey.Action] = []
+    monitor.onAction = { actions.append($0) }
+    return (monitor, { actions })
+}
+
+@MainActor @Test func onlyTheChosenKeyDictates() {
+    for key in DictationKey.allCases {
+        let (monitor, actions) = monitor(key)
+        for other in DictationKey.allCases where other != key { monitor.received(.flagsChanged, code: other.code, flags: other.mask) }
+        #expect(actions().isEmpty)
+        monitor.received(.flagsChanged, code: key.code, flags: key.mask)
+        #expect(actions() == [.start], "\(key.name)")
+        // A short tap goes on without the key.
+        monitor.received(.flagsChanged, code: key.code, flags: 0)
+        #expect(monitor.isHandsFree && actions() == [.start])
+    }
+}
+
+@MainActor @Test func theLeftKeyOfTheSameNameDoesNotDictate() {
+    let (monitor, actions) = monitor()
+    monitor.received(.flagsChanged, code: CGKeyCode(kVK_Option), flags: 0x20 | CGEventFlags.maskAlternate.rawValue)
+    #expect(actions().isEmpty)
+}
+
+@MainActor @Test func aShortcutWithTheKeyIsNotADictation() {
+    let (monitor, actions) = monitor()
+    // ⇧ first, then the key: somebody types "»".
+    monitor.received(.flagsChanged, code: rightOption, flags: DictationKey.rightOption.mask | CGEventFlags.maskShift.rawValue)
+    #expect(actions().isEmpty)
+    // The key first, then a letter.
+    monitor.received(.flagsChanged, code: rightOption, flags: 0)
+    monitor.received(.flagsChanged, code: rightOption, flags: DictationKey.rightOption.mask)
+    monitor.received(.keyDown, code: CGKeyCode(kVK_ANSI_L), flags: DictationKey.rightOption.mask)
+    #expect(actions() == [.start, .discard])
+}
+
+@MainActor @Test func escapeBelongsToMurmelOnlyWhenItIsNeeded() {
+    let (monitor, actions) = monitor()
+    var escapes = 0
+    monitor.onEscape = { escapes += 1 }
+    #expect(!monitor.hasEscape)
+    monitor.handle(.escape)
+    #expect(escapes == 0)
+    monitor.handle(.toggle)
+    #expect(monitor.hasEscape)
+    monitor.handle(.escape)
+    #expect(actions() == [.start, .cancel] && !monitor.hasEscape)
+    monitor.needsEscape = true
+    monitor.handle(.escape)
+    #expect(escapes == 1 && monitor.hasEscape)
+    monitor.needsEscape = false
+    #expect(!monitor.hasEscape)
+}
+
+@MainActor @Test func typingAndClickingMoveTheCursorButTheBarDoesNot() {
+    let (monitor, _) = monitor()
+    monitor.isOwnClick = { true }
+    monitor.received(.leftMouseDown, code: 0, flags: 0)
+    #expect(monitor.lastInput == 0)
+    monitor.isOwnClick = { false }
+    monitor.received(.leftMouseDown, code: 0, flags: 0)
+    let click = monitor.lastInput
+    #expect(click > 0)
+    monitor.received(.keyDown, code: space, flags: 0)
+    #expect(monitor.lastInput >= click)
+}
+
+@MainActor private func press(_ code: Int, _ characters: String, _ flags: NSEvent.ModifierFlags) throws -> KeyCombo {
+    let event = try #require(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(code)))
+    return try #require(KeyCombo(event))
+}
+
+@MainActor @Test func pressedKeysBecomeAShortcut() throws {
+    #expect(try press(kVK_ANSI_K, "k", [.control, .option]).label == "⌃⌥K")
+    #expect(try press(kVK_Space, " ", [.command, .shift]).label == "⇧⌘Space")
+    #expect(try press(kVK_F5, "\u{F708}", []).label == "F5")
+    #expect(KeyCombo.Modifiers([.control, .option, .shift, .command]).carbon == UInt32(controlKey | optionKey | shiftKey | cmdKey))
+}
+
+@MainActor @Test func everyRefusedShortcutSaysWhy() throws {
+    let library = temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let model = AppModel(library: library)
+    func problem(_ combo: KeyCombo) -> String? {
+        do throws(Shortcuts.Problem) {
+            try model.language.set(combo, for: .note)
+            return nil
+        } catch { return error.text(model) }
+    }
+    #expect(problem(try press(kVK_ANSI_K, "k", [])) == "Hold ⌃, ⌥ or ⌘ as well")
+    #expect(problem(try press(kVK_ANSI_K, "k", [.option])) == "⌥ alone types characters. Add ⌃ or ⌘")
+    #expect(problem(try press(kVK_ANSI_C, "c", [.command])) == "macOS uses these keys")
+    #expect(problem(try press(kVK_ANSI_D, "d", [.control, .option])) == "Already used for “Speak hands-free”")
+    #expect(problem(try press(kVK_ANSI_1, "1", [.control, .option])) == "Already used for “Polish”")
+    #expect(problem(try press(kVK_ANSI_K, "k", [.control, .option])) == nil)
+    #expect(Shortcuts.load(from: library)[.note]?.key == "K")
+}
+
+@Test func theLetterOfAShortcutIsFoundOnTheKeyboard() async {
+    // C and V are at the same place on German and English keyboards, Z is not.
+    #expect(await TextInserter.key("c") == kVK_ANSI_C)
+    #expect(await TextInserter.key("v") == kVK_ANSI_V)
+    #expect([kVK_ANSI_Z, kVK_ANSI_Y].contains(await TextInserter.key("z")))
+}
