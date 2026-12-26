@@ -117,3 +117,14 @@ func aDateThatIsTheSubjectDoesNotLimitTheSearch(question: String) throws {
     try store.save([exchange])
     #expect(try store.all() == [exchange])
 }
+
+@Test func aLongNoteIsReadInPieces() {
+    let text = "Einkauf\n\n" + (1...120).map { "Satz Nummer \($0) steht in dieser Notiz." }.joined(separator: " ")
+    let pieces = Ask.excerpts(of: text, id: .note("a"), title: "Einkauf", date: day)
+    #expect(pieces.count > 2)
+    let longest = pieces.map(\.text.count).max() ?? 0
+    #expect(longest < 1_700)
+    #expect(pieces[0].text.hasPrefix("Einkauf\nSatz Nummer 1 "))
+    #expect(pieces.last?.text.hasSuffix("Nummer 120 steht in dieser Notiz.") == true)
+    #expect(Ask.excerpts(of: "  ", id: .note("a"), title: "", date: day).isEmpty)
+}

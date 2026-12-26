@@ -20,13 +20,24 @@ enum Permission: CaseIterable, Identifiable {
         }
     }
 
-    var reason: String {
+    /// For the list of what is still to do.
+    var shortTitle: String {
+        switch self {
+        case .microphone: "Allow the microphone"
+        case .keyboard: "Allow the dictation key"
+        case .insertion: "Allow inserting text"
+        case .clipboard: "Keep the clipboard"
+        case .calendar: "Connect the calendar"
+        }
+    }
+
+    @MainActor var reason: String {
         switch self {
         case .microphone: "Records while you hold the key."
-        case .keyboard: "Notices the right Option key in every app (Input Monitoring)."
+        case .keyboard: "Notices \(Preferences.shared.dictationKey.symbol) in every app (Input Monitoring)."
         case .insertion: "Pastes the text at the cursor (Accessibility)."
         case .clipboard: "Puts back what you had copied. Choose “Allow” for Murmel under Paste from Other Apps."
-        case .calendar: "Offers the title and the attendees of the event for a meeting."
+        case .calendar: "Gives your notes a title and names, and reminds you when a meeting starts."
         }
     }
 
@@ -36,7 +47,7 @@ enum Permission: CaseIterable, Identifiable {
         case .keyboard: CGPreflightListenEventAccess()
         case .insertion: CGPreflightPostEventAccess()
         case .clipboard: NSPasteboard.general.accessBehavior == .alwaysAllow
-        case .calendar: MeetingCalendar.isAllowed
+        case .calendar: MeetingCalendar.isGranted
         }
     }
 
@@ -74,48 +85,19 @@ enum Permission: CaseIterable, Identifiable {
             URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)")!)
     }
 
-    static var missing: [Permission] { [.microphone, .keyboard, .insertion].filter { !$0.isGranted } }
+    /// Without these, no dictation works.
+    static let required: [Permission] = [.microphone, .keyboard, .insertion]
+    static var missing: [Permission] { required.filter { !$0.isGranted } }
+    static var granted: Set<Permission> { Set(allCases.filter(\.isGranted)) }
 }
 
-struct PermissionsView: View {
-    @State private var granted: Set<Permission> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Murmel needs three permissions").font(.title2.weight(.semibold))
-            Text("Everything stays on this Mac: macOS blocks every network connection of this app.")
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(.secondary)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
-                ForEach(Permission.allCases) { permission in
-                    GridRow {
-                        Image(systemName: granted.contains(permission) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(granted.contains(permission) ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
-                            .imageScale(.large)
-                            .accessibilityLabel(granted.contains(permission) ? "Granted" : "Missing")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(permission.title).fontWeight(.medium)
-                            Text(permission.reason).font(.callout).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Allow…") { Task { await permission.request() } }
-                            .opacity(granted.contains(permission) ? 0 : 1)
-                            .disabled(granted.contains(permission))
-                            .gridColumnAlignment(.trailing)
-                    }
-                }
-            }
-            Text("Then hold the right Option key, speak, and release it. Tap it once to speak hands-free. Esc cancels. For your first meeting, macOS asks once more for the sound of the Mac.")
-                .fixedSize(horizontal: false, vertical: true)
-                .font(.callout).foregroundStyle(.secondary)
-        }
-        .padding(24)
-        .frame(width: 480)
-        .task {
-            // macOS sends no notification when a permission changes.
+extension View {
+    /// Keeps `value` up to date, because macOS sends no notification when a permission changes.
+    func watchesPermissions<Value: Equatable>(_ value: Binding<Value>, _ read: @escaping () -> Value) -> some View {
+        task {
             while !Task.isCancelled {
-                granted = Set(Permission.allCases.filter(\.isGranted))
+                let now = read()
+                if now != value.wrappedValue { value.wrappedValue = now }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

@@ -34,7 +34,7 @@ func benchAsk(_ model: URL, _ fixtures: URL) async throws {
         excerpts.append(.init(id: .note("n"), title: "note", date: try Date(entry.date, strategy: .iso8601), text: entry.text))
     }
     let now = try Date("2027-02-24T17:00:00Z", strategy: .iso8601), clock = ContinuousClock()
-    let engine = try TextEngine(model, contextTokens: 24_576)
+    let engine = try TextEngine(model, contextTokens: Ask.contextTokens)
     var passed = 0
     for question in cases.questions {
         let start = clock.now

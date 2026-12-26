@@ -1,25 +1,31 @@
+import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
-import Foundation
 import MurmelCore
 
-/// Watches the right Option key in every app. It only listens: no key press is changed or held back, except Esc while
-/// a dictation runs.
+/// Watches the dictation key in every app. It only listens: no key press is changed or held back, except Esc while a
+/// dictation runs.
 @MainActor final class KeyMonitor {
     var onAction: (Hotkey.Action) -> Void = { _ in }
+    /// Esc while nothing is recorded, but something else can be stopped.
+    var onEscape: () -> Void = {}
+    /// Clicks on Murmel's own bar do not move the cursor in the app in front.
+    var isOwnClick: () -> Bool = { false }
     /// When the user last typed or clicked, in seconds since the Mac started.
     private(set) var lastInput: TimeInterval = 0
     var isHandsFree: Bool { hotkey.state == .handsFree || hotkey.state == .ending }
+    /// Keeps Esc while a text is being written.
+    var needsEscape = false { didSet { setEscape(hotkey.state != .idle || needsEscape) } }
+    var key = DictationKey.rightOption
 
     private var hotkey = Hotkey()
     private var tap: CFMachPort?
-    private var escape: EventHotKeyRef?
-    private var escapeHandler: EventHandlerRef?
+    private let escape: HotkeyCenter?
+    private(set) var hasEscape = false
     private var releaseCheck: Timer?
 
-    private static let key = CGKeyCode(kVK_RightOption)
-    /// NX_DEVICERALTKEYMASK: the right Option key, as opposed to the left one.
-    private static let keyMask: UInt64 = 0x40
+    /// Tests leave Esc to the app in front.
+    init(escape: HotkeyCenter? = HotkeyCenter()) { self.escape = escape }
 
     /// Returns false while Input Monitoring is not allowed.
     func start() -> Bool {
@@ -50,63 +56,88 @@ import MurmelCore
     func reset() {
         hotkey = Hotkey()
         releaseCheck?.invalidate()
-        setEscape(false)
+        setEscape(needsEscape)
     }
 
-    private func received(_ type: CGEventType, code: CGKeyCode, flags: UInt64) {
+    func received(_ type: CGEventType, code: CGKeyCode, flags: UInt64) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-        case .flagsChanged where code == Self.key:
-            handle(flags & Self.keyMask != 0 ? .down : .up)
+        case .flagsChanged where code == key.code:
+            guard flags & key.mask != 0 else { return handle(.up) }
+            // Together with another modifier it is a shortcut and not a dictation.
+            if hotkey.state == .idle, flags & key.others != 0 { return }
+            handle(.down)
         case .flagsChanged:
             handle(.otherKey)
         case .keyDown:
             lastInput = ProcessInfo.processInfo.systemUptime
             handle(Int(code) == kVK_Escape ? .escape : .otherKey)
         default:
-            lastInput = ProcessInfo.processInfo.systemUptime
+            if !isOwnClick() { lastInput = ProcessInfo.processInfo.systemUptime }
         }
     }
 
-    private func handle(_ event: Hotkey.Event) {
+    /// Also for the bar and for shortcuts, which start and end a dictation like the key does.
+    func handle(_ event: Hotkey.Event) {
+        if case .escape = event, hotkey.state == .idle { return needsEscape ? onEscape() : () }
         let action = hotkey.handle(event, at: ProcessInfo.processInfo.systemUptime)
         if case .down = event, action == .start { watchForLostRelease() }
         if case .holding = hotkey.state {} else { releaseCheck?.invalidate() }
-        setEscape(hotkey.state != .idle)
+        setEscape(hotkey.state != .idle || needsEscape)
         if let action { onAction(action) }
     }
 
     /// The release can get lost, for example while macOS shows a password field. Then recording would never end.
     private func watchForLostRelease() {
         releaseCheck?.invalidate()
+        let code = key.code
         // Only a Mac that reports the key as pressed now can report its release later.
-        guard CGEventSource.keyState(.hidSystemState, key: Self.key) else { return }
+        guard CGEventSource.keyState(.hidSystemState, key: code) else { return }
         releaseCheck = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                if !CGEventSource.keyState(.hidSystemState, key: Self.key) { self?.handle(.up) }
+                if !CGEventSource.keyState(.hidSystemState, key: code) { self?.handle(.up) }
             }
         }
     }
 
-    /// Takes Esc away from the app in front, but only during a dictation.
+    /// Takes Esc away from the app in front, but only as long as there is something to cancel.
     private func setEscape(_ active: Bool) {
-        if active, escape == nil {
-            if escapeHandler == nil {
-                var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-                InstallEventHandler(
-                    GetApplicationEventTarget(),
-                    { _, _, context in
-                        let monitor = Unmanaged<KeyMonitor>.fromOpaque(context!).takeUnretainedValue()
-                        MainActor.assumeIsolated { monitor.handle(.escape) }
-                        return noErr
-                    }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &escapeHandler)
-            }
-            let id = EventHotKeyID(signature: 0x4D52_4D4C, id: 1)  // "MRML"
-            RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(), 0, &escape)
-        } else if !active, let registered = escape {
-            UnregisterEventHotKey(registered)
-            escape = nil
+        guard active != hasEscape else { return }
+        hasEscape = active
+        escape?.register(active ? [(KeyCombo(code: UInt16(kVK_Escape), modifiers: [], key: "⎋"), { [weak self] in if $0 == .down { self?.handle(.escape) } })] : [])
+    }
+}
+
+extension DictationKey {
+    var code: CGKeyCode {
+        switch self {
+        case .rightOption: CGKeyCode(kVK_RightOption)
+        case .rightCommand: CGKeyCode(kVK_RightCommand)
+        case .rightControl: CGKeyCode(kVK_RightControl)
+        case .function: CGKeyCode(kVK_Function)
         }
+    }
+
+    /// NX_DEVICERALTKEYMASK and so on: the right key, as opposed to the left one.
+    var mask: UInt64 {
+        switch self {
+        case .rightOption: 0x40
+        case .rightCommand: 0x10
+        case .rightControl: 0x2000
+        case .function: CGEventFlags.maskSecondaryFn.rawValue
+        }
+    }
+
+    /// The flags of all modifiers that this key does not set itself.
+    var others: UInt64 {
+        let own: CGEventFlags =
+            switch self {
+            case .rightOption: .maskAlternate
+            case .rightCommand: .maskCommand
+            case .rightControl: .maskControl
+            case .function: .maskSecondaryFn
+            }
+        return ([CGEventFlags.maskAlternate, .maskCommand, .maskControl, .maskShift].filter { $0 != own }).reduce(0) { $0 | $1.rawValue }
     }
 }

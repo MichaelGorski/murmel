@@ -72,15 +72,27 @@ private func dictation(_ seconds: TimeInterval, _ text: String) -> Dictation {
     #expect(sounds.all() == [date])
 }
 
-@Test func soundsAreKeptForTheChosenTime() throws {
+@Test func foreignFilesAreNotSounds() throws {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let sounds = DictationSounds(folder: folder), now = Date(timeIntervalSince1970: 1_800_000_000)
-    let old = now.addingTimeInterval(-15 * 86_400), young = now.addingTimeInterval(-13 * 86_400)
-    for date in [old, young] { try sounds.save([Float](repeating: 0.1, count: 16_000), for: date) }
-    // A file somebody put there is not ours.
+    let sounds = DictationSounds(folder: folder), date = Date(timeIntervalSince1970: 1_800_000_000)
+    try sounds.save([Float](repeating: 0.1, count: 16_000), for: date)
     try Data().write(to: folder.appending(path: "Dictations/own.m4a"))
-    sounds.removeOlder(than: 14, now: now)
-    #expect(sounds.all() == [young])
+    #expect(sounds.all() == [date])
+    try sounds.remove(date)
+    #expect(sounds.all().isEmpty)
     #expect(FileManager.default.fileExists(atPath: folder.appending(path: "Dictations/own.m4a").path))
+}
+
+@Test func theWholeLogCanBeRemoved() throws {
+    let folder = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let log = DictationLog(folder: folder), dictation = Dictation(date: Date(timeIntervalSince1970: 1_800_000_000), app: nil, raw: "a", text: "a")
+    // Nothing to remove is not a mistake.
+    try log.removeAll()
+    try log.add(dictation)
+    try log.removeAll()
+    #expect(log.all().isEmpty)
+    try log.add(dictation)
+    #expect(log.all() == [dictation])
 }

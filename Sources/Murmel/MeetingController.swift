@@ -12,10 +12,14 @@ import os
         let searchText: String
         /// The first lines of the summary.
         let overview: String?
+        /// The others: the names the user confirmed, otherwise who was invited.
+        let people: [String]
         var id: URL { meeting.folder }
 
         nonisolated static func load(_ meeting: Meeting) -> Entry? {
-            meeting.info.map { Entry(meeting: meeting, info: $0, searchText: meeting.searchText, overview: meeting.summary?.overview) }
+            guard let info = meeting.info else { return nil }
+            let names = (meeting.transcript?.speakers ?? []).filter { $0.id != 0 }.compactMap(\.name)
+            return Entry(meeting: meeting, info: info, searchText: meeting.searchText, overview: meeting.summary?.overview, people: names.isEmpty ? info.attendees : names)
         }
     }
 
@@ -30,11 +34,34 @@ import os
         var cannotSave = false
         /// Sources that are not recorded at the moment.
         var losses: Set<String> = []
+        var pauses: [MeetingInfo.Pause] = []
+        var pausedAt: Date?
+        var isPaused: Bool { pausedAt != nil }
+
+        /// How much is recorded, without the pauses.
+        func seconds(at now: Date = .now) -> TimeInterval {
+            max(0, (pausedAt ?? now).timeIntervalSince(start) - pauses.reduce(0) { $0 + $1.seconds })
+        }
+
+        /// Ends the pause and returns how long it was.
+        mutating func resume(at now: Date = .now) -> TimeInterval {
+            guard let pausedAt else { return 0 }
+            let pause = MeetingInfo.Pause(at: seconds(at: now), seconds: max(0, now.timeIntervalSince(pausedAt)))
+            pauses.append(pause)
+            self.pausedAt = nil
+            return pause.seconds
+        }
     }
 
-    private(set) var entries: [Entry] = []
+    private(set) var entries: [Entry] = [] { didSet { revision += 1 } }
+    /// Counts the changes of `entries`.
+    private(set) var revision = 0
     var recording: Recording?
     private(set) var working: [URL: MeetingProcessor.Step] = [:]
+    /// Names of the files that are being read.
+    private(set) var importing: [String] = []
+    /// Shown once as an alert.
+    var problem: String?
     /// Something went wrong that the meeting's own file could not record either.
     private(set) var problems: [URL: String] = [:]
     /// Counts up whenever the files of a meeting changed.
@@ -74,8 +101,11 @@ import os
 
     func changed(_ meeting: Meeting) {
         changes[meeting.folder, default: 0] += 1
+        let count = changes[meeting.folder]
         Task {
             let entry = await Task.detached { Entry.load(meeting) }.value
+            // Another change came in between, and what was read here may be out of date.
+            guard changes[meeting.folder] == count else { return }
             entries.removeAll { $0.id == meeting.folder }
             if let entry { entries.append(entry) }
             entries.sort { $0.info.start > $1.info.start }
@@ -109,7 +139,8 @@ import os
     func start(app: String? = nil) async {
         guard recording == nil else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            return show(error: "Murmel may not use the microphone yet. Open “Permissions” in the menu.")
+            problem = "Murmel may not use the microphone yet. Allow it under Settings, Permissions."
+            return
         }
         let app = app ?? callApp
         let event = await MeetingCalendar.currentEvent()
@@ -122,7 +153,8 @@ import os
             created = meeting
             let clock = AVAudioTime.seconds(forHostTime: mach_absolute_time())
             let me = try openTrack(.me, of: meeting, clock: clock), others = try openTrack(.others, of: meeting, clock: clock)
-            let microphone = Microphone(onProblem: { [weak self] in self?.report($0, "microphone") }, me)
+            let chosen = Preferences.shared.microphone
+            let microphone = Microphone(device: chosen.isEmpty ? nil : chosen, onProblem: { [weak self] in self?.report($0, "microphone") }, me)
             let systemAudio = SystemAudio(onProblem: { [weak self] in self?.report($0, "sound of the Mac") }, others)
             try microphone.start()
             self.microphone = microphone
@@ -141,8 +173,25 @@ import os
             tracks = []
             // Nothing was recorded yet, so the new folder is empty.
             if let created { try? FileManager.default.removeItem(at: created.folder) }
-            show(error: error.localizedDescription)
+            problem = error.localizedDescription
         }
+    }
+
+    /// Nothing is recorded during a pause, and it does not count.
+    func togglePause() {
+        guard let recording else { return }
+        if recording.isPaused {
+            let seconds = self.recording!.resume()
+            for track in tracks { track.writer.skip(seconds) }
+            do { try microphone?.start() } catch { report(error.localizedDescription, "microphone") }
+            do { try systemAudio?.start() } catch { report(error.localizedDescription, "sound of the Mac") }
+        } else {
+            self.recording!.pausedAt = .now
+            microphone?.stop()
+            systemAudio?.stop()
+        }
+        let pauses = self.recording!.pauses
+        update(recording.meeting) { $0.pauses = pauses.isEmpty ? nil : pauses }
     }
 
     private func openTrack(_ track: Meeting.Track, of meeting: Meeting, clock: TimeInterval) throws -> SampleHandler {
@@ -207,7 +256,7 @@ import os
     }
 
     private var recordingClock: String {
-        Duration.seconds(Date.now.timeIntervalSince(recording?.start ?? .now)).formatted(.time(pattern: .hourMinuteSecond))
+        Duration.seconds(recording?.seconds() ?? 0).formatted(.time(pattern: .hourMinuteSecond))
     }
 
     private func closeTracks() {
@@ -222,7 +271,8 @@ import os
     }
 
     func stop() {
-        guard let recording else { return }
+        guard var recording else { return }
+        _ = recording.resume()
         closeTracks()
         // The last captions are not needed any more; the final transcript replaces them.
         for track in tracks { track.task.cancel() }
@@ -230,6 +280,7 @@ import os
         self.recording = nil
         update(recording.meeting) {
             $0.end = .now
+            $0.pauses = recording.pauses.isEmpty ? nil : recording.pauses
             if !recording.hearsOthers, recording.app != nil {
                 $0.warning = ($0.warning.map { $0 + "\n" } ?? "")
                     + "Nothing was heard from the others. Allow Murmel under Screen & System Audio Recording in the System Settings."
@@ -240,9 +291,78 @@ import os
 
     /// Closes the files when the app quits. The rest happens at the next start.
     func stopForQuitting() {
-        guard let meeting = recording?.meeting else { return }
+        guard var recording else { return }
+        _ = recording.resume()
         closeTracks()
-        try? meeting.update { $0.end = .now }
+        try? recording.meeting.update {
+            $0.end = .now
+            $0.pauses = recording.pauses.isEmpty ? nil : recording.pauses
+        }
+    }
+
+    // MARK: Files from elsewhere
+
+    /// Makes a meeting from every sound or video file.
+    func add(sounds: [URL]) {
+        for file in sounds {
+            let isScoped = file.startAccessingSecurityScopedResource(), name = file.lastPathComponent
+            importing.append(name)
+            Task {
+                defer {
+                    if isScoped { file.stopAccessingSecurityScopedResource() }
+                    if let index = importing.firstIndex(of: name) { importing.remove(at: index) }
+                }
+                do {
+                    let meeting = try await Task.detached { [library] in try await Meeting.importSound(file, in: library) }.value
+                    changed(meeting)
+                    finishWork(on: meeting)
+                } catch { problem = error.localizedDescription }
+            }
+        }
+    }
+
+    func add(pictures: [Dropped], to meeting: Meeting) {
+        let time = recording?.meeting == meeting ? recording?.seconds() : nil
+        perform(on: meeting) {
+            for picture in pictures {
+                switch picture {
+                case .file(let file):
+                    let isScoped = file.startAccessingSecurityScopedResource()
+                    defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+                    try meeting.add(picture: file)
+                case .picture(let data, let type): try meeting.add(picture: data, ending: type.preferredFilenameExtension ?? "png", at: time ?? 0)
+                case .entry: break
+                }
+            }
+        }
+    }
+
+    func remove(_ picture: Meeting.Picture, from meeting: Meeting) {
+        NSWorkspace.shared.recycle([picture.file]) { _, error in
+            Task { @MainActor in
+                if let error { self.problem = error.localizedDescription }
+                self.changed(meeting)
+            }
+        }
+    }
+
+    // MARK: Corrections
+
+    func edit(_ turn: Turn, in meeting: Meeting, to text: String?) { perform(on: meeting) { try meeting.edit(turn: turn.id, text: text) } }
+    func restoreTranscript(of meeting: Meeting) { perform(on: meeting) { try meeting.restoreTranscript() } }
+
+    /// Every change is a new version, so nothing is ever lost.
+    func save(_ summary: Summary, in meeting: Meeting) {
+        guard summary != meeting.summary else { return }
+        perform(on: meeting) { try meeting.add(summary, transcript: meeting.transcript ?? .empty) }
+    }
+
+    private func perform(on meeting: Meeting, _ work: () throws -> Void) {
+        do { try work() } catch {
+            problem = error.localizedDescription
+            log.error("Change: \(error.localizedDescription)")
+        }
+        changed(meeting)
     }
 
     // MARK: Work after the meeting
@@ -254,15 +374,17 @@ import os
                 try await MeetingProcessor.transcribe(meeting, owner: Self.owner, progress: progress)
                 await self.changed(meeting)
             }
-            let keep = await Preferences.keepsSound
+            let keep = await Preferences.shared.keepsSound
+            let language = await Preferences.shared.summaryLanguage
             try MeetingProcessor.storeSound(meeting, keep: keep, progress: progress)
-            if meeting.summary == nil { try await MeetingProcessor.summarize(meeting, progress: progress) }
+            if meeting.summary == nil { try await MeetingProcessor.summarize(meeting, language: language.isEmpty ? nil : language, progress: progress) }
         }
     }
 
-    /// Writes another version, for example after the notes or names changed. The earlier ones stay.
-    func summarizeAgain(_ meeting: Meeting) {
-        work(on: meeting) { try await MeetingProcessor.summarize(meeting, progress: $0) }
+    /// Writes another version, for example after the notes or names changed. The earlier ones stay. Without a `language`,
+    /// the summary has the one that was spoken.
+    func summarizeAgain(_ meeting: Meeting, language: String? = nil) {
+        work(on: meeting) { try await MeetingProcessor.summarize(meeting, language: language, progress: $0) }
     }
 
     private func work(
@@ -300,14 +422,6 @@ import os
 
     /// The first name of the user account.
     nonisolated static var owner: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "Me" }
-
-    private func show(error: String) {
-        NSApp.activate()
-        let alert = NSAlert()
-        alert.messageText = "The meeting cannot be recorded"
-        alert.informativeText = error
-        alert.runModal()
-    }
 }
 
 enum AppNames {

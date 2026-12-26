@@ -4,143 +4,381 @@ import MurmelCore
 import Synchronization
 import os
 
-/// Hold the key, speak, release: records, transcribes, cleans up and inserts.
-@MainActor final class DictationController {
-    private let keys = KeyMonitor()
-    private let pill = Pill()
-    private let engines: Engines
-    private let log = DictationLog()
-    private let onAdded: (Dictation) -> Void
+/// Hold the key, speak, release: records, writes, cleans up and inserts. Also runs what is said about a selected text.
+@MainActor @Observable final class DictationController {
+    /// The app that gets the text.
+    struct Target: Equatable, Sendable {
+        let pid: pid_t
+        let name: String?
+        let bundle: String?
+    }
+
+    /// Everything outside of this class. Tests put in their own.
+    struct Tools {
+        var transcribe: @Sendable ([Float]) async throws -> String
+        var clean: @Sendable (String, [String]) async -> String
+        var rewrite: @Sendable (_ text: String, _ instructions: String) async throws -> String
+        var command: @Sendable (_ spoken: String, _ selection: String?) async throws -> String
+        /// Loads the large model early.
+        var prepare: @Sendable () async -> Void
+        var composer: @MainActor () -> Composer
+        /// Starts the microphone and returns what stops it.
+        var record: @MainActor (@escaping SampleHandler) throws -> () -> Void
+        var front: @MainActor () -> Target?
+        var selection: @MainActor () async -> String?
+        var insert: @MainActor (Passage) async -> Bool
+        var pressReturn: @MainActor () -> Void
+        var copy: @MainActor (Passage) -> Void
+        var play: @MainActor (Chime) -> Void
+        /// Turns the sound of the Mac off and returns what turns it on again.
+        var mute: @MainActor () -> (() -> Void)?
+        /// How long the sound of a dictation stays, in days.
+        var soundDays: @MainActor () -> Int
+        /// The last buffer is still on its way when the user lets go, and people let go a little early.
+        var tail = Duration.milliseconds(200)
+        /// A hands-free dictation ends by itself after this long without speech.
+        var silence: TimeInterval = 60
+    }
 
     /// Every recording has its own buffer, so that a quick next one cannot touch the one before.
     private final class Take: Sendable {
         let samples = Mutex<[Float]>([])
+        let date: Date
+        let isCommand: Bool
+        init(date: Date, isCommand: Bool) {
+            self.date = date
+            self.isCommand = isCommand
+        }
+        var seconds: TimeInterval { Double(samples.withLock { $0.count }) / Double(SpeechEngine.sampleRate) }
     }
-    private var current: (take: Take, microphone: Microphone)?
+
+    let bar: BarModel
+    let keys: KeyMonitor
+    @ObservationIgnored private let history: History
+    @ObservationIgnored private let tools: Tools
+    @ObservationIgnored private var current: (take: Take, stop: () -> Void)?
+    @ObservationIgnored private var unmute: (() -> Void)?
     /// Dictations are written in the order they were spoken.
-    private var lastJob: Task<Void, Never>?
-    private var lastInsertion: (app: pid_t, time: TimeInterval)?
-    private var lastSpeech: TimeInterval = 0
-    /// A hands-free dictation ends by itself after this long without speech.
-    private static let silenceLimit: TimeInterval = 60
+    @ObservationIgnored private var jobs: [(take: Take, task: Task<Void, Never>)] = []
+    @ObservationIgnored private var lastInsertion: (app: pid_t, time: TimeInterval)?
+    @ObservationIgnored private var lastSpeech: TimeInterval = 0
+    @ObservationIgnored private var startsCommand = false
+    /// What the next "Undo", "Paste last" and "Copy last" are about.
+    private(set) var last: Passage?
+    /// Less than this was a slip of the finger.
+    private static let shortest: TimeInterval = 0.5
 
-    init(engines: Engines, onAdded: @escaping (Dictation) -> Void) {
-        self.engines = engines
-        self.onAdded = onAdded
+    init(history: History, bar: BarModel, tools: Tools, keys: KeyMonitor = KeyMonitor()) {
+        self.keys = keys
+        self.history = history
+        self.bar = bar
+        self.tools = tools
         keys.onAction = { [weak self] in self?.perform($0) }
+        keys.onEscape = { [weak self] in self?.cancelWork() }
+        last = history.dictations.first { $0.state == nil }.map { Passage($0.text) }
+        history.write = { [weak self] samples, old in
+            guard let self else { return old }
+            return try await self.write(samples, date: old.date, target: Target(pid: 0, name: old.app, bundle: old.bundle)).dictation
+        }
     }
 
-    /// Returns false while macOS does not allow Murmel to notice the key.
-    func listen() -> Bool { keys.start() }
+    var isRecording: Bool { current != nil }
+
+    // MARK: From the bar and from shortcuts
+
+    /// Starts or ends hands-free.
+    func toggle() { keys.handle(.toggle) }
+    func cancel() { keys.handle(.escape) }
+
+    /// Editing by voice: hold the shortcut or tap it, like the dictation key.
+    func command(_ press: HotkeyCenter.Press) {
+        switch press {
+        case .down:
+            startsCommand = current == nil
+            keys.handle(.down)
+            startsCommand = false
+        case .up: keys.handle(.up)
+        }
+    }
+
+    func togglePause() {
+        guard let (take, stop) = current, keys.isHandsFree else { return }
+        if bar.isPaused {
+            do {
+                current = (take, try listen(take))
+                bar.isPaused = false
+                lastSpeech = ProcessInfo.processInfo.systemUptime
+            } catch { bar.tell(error.localizedDescription) }
+        } else {
+            stop()
+            current = (take, {})
+            bar.isPaused = true
+        }
+    }
+
+    func pasteLast() {
+        guard let last else { return bar.tell("Nothing dictated yet") }
+        Task { if await !tools.insert(last) { bar.tell("Copied. Press ⌘V") } }
+    }
+
+    func copyLast() {
+        guard let last else { return bar.tell("Nothing dictated yet") }
+        tools.copy(last)
+        bar.tell("Copied")
+    }
+
+    /// Keeps what was said so far when the app quits.
+    func stopForQuitting() {
+        unmute?()
+        current?.stop()
+        for take in jobs.map(\.take) + [current?.take].compactMap(\.self) where !take.isCommand {
+            let samples = take.samples.withLock { $0 }
+            guard Self.isWorthKeeping(samples), history[take.date] == nil else { continue }
+            history.keepNow(samples, for: take.date)
+            history.add(Dictation(date: take.date, app: nil, raw: "", text: "", seconds: take.seconds, state: .cancelled))
+        }
+    }
+
+    // MARK: Recording
 
     private func perform(_ action: Hotkey.Action) {
         switch action {
-        case .start: start()
+        case .start: start(isCommand: startsCommand)
         case .finish: finish()
-        case .cancel, .discard:
-            current?.microphone.stop()
-            current = nil
-            pill.hide()
+        case .cancel: discard(isWanted: true)
+        case .discard: discard(isWanted: false)
         }
     }
 
-    private func start() {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            keys.reset()
-            return pill.show(.message("Murmel may not use the microphone yet"))
-        }
-        let take = Take()
-        let microphone = Microphone { [weak self] samples, _ in
-            take.samples.withLock { $0 += samples }
-            let level = Loudness.level(samples)
-            Task { @MainActor in self?.show(level: level) }
-        }
+    private func start(isCommand: Bool) {
+        let take = Take(date: history.freeDate(), isCommand: isCommand)
         do {
-            try microphone.start()
-            current = (take, microphone)
-            lastSpeech = ProcessInfo.processInfo.systemUptime
-            pill.show(.recording(handsFree: false), after: .milliseconds(180))
+            current = (take, try listen(take))
         } catch {
             keys.reset()
-            pill.show(.message(error.localizedDescription))
+            return bar.tell(error.localizedDescription)
+        }
+        history.stop()
+        tools.play(.start)
+        unmute = tools.mute()
+        lastSpeech = ProcessInfo.processInfo.systemUptime
+        bar.isPaused = false
+        bar.isHandsFree = keys.isHandsFree
+        bar.seconds = 0
+        bar.show(.recording(isCommand: isCommand), after: keys.isHandsFree ? .zero : .milliseconds(180))
+        if isCommand || tools.composer().needsRewrite(app: tools.front()?.bundle) { Task { [tools] in await tools.prepare() } }
+    }
+
+    private func listen(_ take: Take) throws -> () -> Void {
+        try tools.record { [weak self] samples, _ in
+            take.samples.withLock { $0 += samples }
+            let level = Loudness.level(samples)
+            Task { @MainActor in self?.heard(level, take) }
         }
     }
 
-    private func show(level: Float) {
-        pill.model.add(level: level)
-        guard current != nil, keys.isHandsFree else { return }
-        if pill.model.content == .recording(handsFree: false) { pill.show(.recording(handsFree: true)) }
+    private func heard(_ level: Float, _ take: Take) {
+        guard current?.take === take, !bar.isPaused else { return }
+        bar.add(level: level)
+        bar.isHandsFree = keys.isHandsFree
+        bar.seconds = take.seconds
         let now = ProcessInfo.processInfo.systemUptime
         if level > 0.2 { lastSpeech = now }
         // Forgotten, or started by a stray tap.
-        if now - lastSpeech > Self.silenceLimit {
+        if keys.isHandsFree, now - lastSpeech > tools.silence {
             keys.reset()
             finish(isForgotten: true)
         }
     }
 
-    private func finish(isForgotten: Bool = false) {
-        guard let (take, microphone) = current else { return }
+    private func end() -> Take? {
+        guard let (take, stop) = current else { return nil }
         current = nil
-        pill.show(.working)
-        // After a minute of silence nobody knows any more where the text belongs. Then it is only copied.
-        let app = isForgotten ? nil : NSWorkspace.shared.frontmostApplication
-        let previous = lastJob
-        lastJob = Task {
-            // The last buffer is still on its way, and people let go of the key a little early.
-            try? await Task.sleep(for: .milliseconds(200))
-            microphone.stop()
-            await previous?.value
-            await write(take.samples.withLock { $0 }, into: app)
+        unmute?()
+        unmute = nil
+        bar.isPaused = false
+        let tail = tools.tail
+        Task {
+            try? await Task.sleep(for: tail)
+            stop()
+        }
+        return take
+    }
+
+    private func discard(isWanted: Bool) {
+        guard let take = end() else { return }
+        bar.rest()
+        guard isWanted else { return }
+        tools.play(.cancel)
+        let target = tools.front()
+        Task {
+            try? await Task.sleep(for: tools.tail)
+            await cancelled(take, target)
         }
     }
 
-    /// `app` was in front when the user stopped speaking.
-    private func write(_ samples: [Float], into app: NSRunningApplication?) async {
-        guard Loudness.containsSpeech(samples) else { return hidePill() }
-        let raw: String
+    /// What was said is not lost: the bar offers it for a moment, the history for two weeks.
+    private func cancelled(_ take: Take, _ target: Target?) async {
+        let samples = take.samples.withLock { $0 }
+        guard Self.isWorthKeeping(samples) else { return }
+        if !isRecording {
+            bar.tell("Cancelled", actions: [.init(title: "Undo") { [weak self] in self?.work(on: take, target) }], for: .seconds(6))
+        }
+        guard !take.isCommand else { return }
+        await history.keep(samples, for: take.date)
+        // The user may have pressed Undo already.
+        if history[take.date] == nil {
+            history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: "", text: "", seconds: take.seconds, state: .cancelled))
+        }
+    }
+
+    private static func isWorthKeeping(_ samples: [Float]) -> Bool {
+        Double(samples.count) >= shortest * Double(SpeechEngine.sampleRate) && Loudness.containsSpeech(samples)
+    }
+
+    private func finish(isForgotten: Bool = false) {
+        guard let take = end() else { return }
+        tools.play(.stop)
+        // After a minute of silence nobody knows any more where the text belongs. Then it is only copied.
+        work(on: take, isForgotten ? nil : tools.front())
+    }
+
+    // MARK: Writing
+
+    /// How many dictations are being written.
+    var waiting: Int { jobs.count }
+    private var isWorking: Bool { !jobs.isEmpty }
+
+    private func work(on take: Take, _ target: Target?) {
+        bar.show(.working(take.isCommand ? "Editing" : "Writing"))
+        let previous = jobs.last?.task
+        var job: Task<Void, Never>!
+        job = Task {
+            try? await Task.sleep(for: tools.tail)
+            await previous?.value
+            if Task.isCancelled { await cancelled(take, target) }
+            else if take.isCommand { await runCommand(take, target) }
+            else { await dictate(take, target) }
+            jobs.removeAll { $0.task == job }
+            keys.needsEscape = isWorking
+        }
+        jobs.append((take, job))
+        keys.needsEscape = true
+    }
+
+    /// Esc while the text is being written.
+    private func cancelWork() {
+        guard isWorking else { return }
+        for job in jobs { job.task.cancel() }
+        tools.play(.cancel)
+        rest()
+    }
+
+    /// `target` was in front when the user stopped speaking.
+    private func dictate(_ take: Take, _ target: Target?) async {
+        let samples = take.samples.withLock { $0 }
+        // The sound of the start can be on the recording.
+        guard Loudness.containsSpeech(Array(samples.dropFirst(SpeechEngine.sampleRate / 6))) else { return rest() }
+        let keepsSound = tools.soundDays() > 0
+        async let kept: Void = keepsSound ? history.keep(samples, for: take.date) : ()
         do {
-            raw = try await engines.speech().transcribe(samples)
+            let (dictation, result) = try await write(samples, date: take.date, target: target)
+            await kept
+            if Task.isCancelled { return await cancelled(take, target) }
+            guard !dictation.raw.isEmpty else {
+                // A cough is not worth a message, a sentence is.
+                guard take.seconds > 3 else {
+                    history.removeSound(take.date)
+                    return rest()
+                }
+                return await failed(take, target, "No words recognised")
+            }
+            history.add(dictation)
+            // It may still be there from the first try.
+            if !keepsSound, history.sounds.contains(take.date) { history.removeSound(take.date) }
+            await insert(result.passage, into: target)
+            if result.pressesReturn, tools.front() == target {
+                // The app has to take the text first.
+                try? await Task.sleep(for: .milliseconds(120))
+                tools.pressReturn()
+            }
+        } catch is CancellationError {
+            await kept
+            await cancelled(take, target)
         } catch {
             Logger(subsystem: "Murmel", category: "dictation").error("\(error.localizedDescription)")
-            let kept = (try? DictationSounds().save(samples, for: .now)) != nil
-            return pill.show(.message(kept ? "Not transcribed. The recording is saved." : "Not transcribed"))
+            await kept
+            await failed(take, target, "Not written")
         }
-        guard !raw.isEmpty else {
-            // A cough is not worth a message, a sentence is.
-            guard samples.count > 3 * SpeechEngine.sampleRate, (try? DictationSounds().save(samples, for: .now)) != nil else { return hidePill() }
-            return pill.show(.message("No words recognised. The recording is saved."))
-        }
-        var text = raw
-        if let engine = try? await engines.cleanup() { text = await Cleanup.run(raw, words: WordList.spellings(WordList().entries()), on: engine) }
+    }
 
-        let entry = Dictation(date: .now, app: app?.localizedName, raw: raw, text: text)
-        do { try log.add(entry) } catch {
-            Logger(subsystem: "Murmel", category: "dictation").error("History: \(error.localizedDescription)")
+    private func failed(_ take: Take, _ target: Target?, _ reason: String) async {
+        let samples = take.samples.withLock { $0 }
+        if !take.isCommand {
+            await history.keep(samples, for: take.date)
+            history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: "", text: "", seconds: take.seconds, state: .failed))
         }
-        onAdded(entry)
+        if !isRecording {
+            bar.tell(reason, actions: [.init(title: "Try Again") { [weak self] in self?.work(on: take, self?.tools.front()) }], for: .seconds(8))
+        }
+    }
 
+    /// The same for a new dictation and for one that is written again.
+    private func write(_ samples: [Float], date: Date, target: Target?) async throws -> (dictation: Dictation, result: Composer.Result) {
+        let raw = try await tools.transcribe(samples).trimmingCharacters(in: .whitespacesAndNewlines)
+        try Task.checkCancellation()
+        let result = raw.isEmpty ? .init(passage: Passage("")) : await tools.composer().compose(raw, app: target?.bundle, clean: tools.clean, rewrite: tools.rewrite)
+        let dictation = Dictation(
+            date: date, app: target?.name, bundle: target?.bundle, raw: raw, text: result.passage.plain,
+            seconds: Double(samples.count) / Double(SpeechEngine.sampleRate), edits: result.edits)
+        return (dictation, result)
+    }
+
+    private func runCommand(_ take: Take, _ target: Target?) async {
+        do {
+            let spoken = try await tools.transcribe(take.samples.withLock { $0 }).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !spoken.isEmpty else { return rest() }
+            let selection = await tools.selection()
+            let text = try await tools.command(spoken, selection)
+            try Task.checkCancellation()
+            history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: spoken, text: text, seconds: take.seconds))
+            await insert(Passage(text), into: target, continues: false)
+        } catch is CancellationError {
+            await cancelled(take, target)
+        } catch {
+            await failed(take, target, error.localizedDescription)
+        }
+    }
+
+    private func insert(_ passage: Passage, into target: Target?, continues: Bool = true) async {
+        last = passage
         // Working on a long text takes a moment. If the user is somewhere else by then, the text must not land there.
-        if app == nil || NSWorkspace.shared.frontmostApplication != app {
-            TextInserter.copy(text)
-            return pill.show(.message("Copied. Press ⌘V"))
+        guard let target, tools.front() == target else {
+            tools.copy(passage)
+            if !isRecording { bar.tell("Copied. Press ⌘V") }
+            return
         }
-        if await TextInserter.insert(continues(in: app) ? " " + text : text) {
-            hidePill()
-        } else {
-            pill.show(.message("Copied. Press ⌘V"))
+        var inserted = passage
+        if continues, self.continues(in: target) {
+            inserted.plain = " " + passage.plain
+            inserted.html = passage.html.map { "&nbsp;" + $0 }
         }
-        lastInsertion = app.map { ($0.processIdentifier, ProcessInfo.processInfo.systemUptime) }
+        guard await tools.insert(inserted) else {
+            if !isRecording { bar.tell("Copied. Press ⌘V") }
+            return
+        }
+        rest()
+        lastInsertion = (target.pid, ProcessInfo.processInfo.systemUptime)
     }
 
     /// True when the cursor still stands right behind the previous dictation.
-    private func continues(in app: NSRunningApplication?) -> Bool {
-        guard let lastInsertion, lastInsertion.app == app?.processIdentifier else { return false }
+    private func continues(in target: Target) -> Bool {
+        guard let lastInsertion, lastInsertion.app == target.pid else { return false }
         return keys.lastInput < lastInsertion.time && ProcessInfo.processInfo.systemUptime - lastInsertion.time < 120
     }
 
     /// The next dictation may already be running.
-    private func hidePill() {
-        if current == nil { pill.hide() }
+    private func rest() {
+        if !isRecording { bar.rest() }
     }
 }

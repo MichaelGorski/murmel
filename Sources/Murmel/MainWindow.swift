@@ -3,185 +3,216 @@ import SwiftUI
 
 /// The pages in the sidebar.
 enum Page: Hashable {
-    case home, meetings, dictations
+    case home, meetings, insights, dictionary, snippets, style, transforms, notes
     case project(Project.ID)
+
+    static let main: [Page] = [.home, .meetings, .insights, .dictionary, .snippets, .style, .transforms, .notes]
+
+    var name: String {
+        switch self {
+        case .home: "Home"
+        case .meetings: "Meetings"
+        case .insights: "Insights"
+        case .dictionary: "Dictionary"
+        case .snippets: "Snippets"
+        case .style: "Style"
+        case .transforms: "Transforms"
+        case .notes: "Notes"
+        case .project: "Project"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .home: "square.grid.2x2"
+        case .meetings: "person.wave.2"
+        case .insights: "chart.bar"
+        case .dictionary: "character.book.closed"
+        case .snippets: "scissors"
+        case .style: "textformat"
+        case .transforms: "wand.and.sparkles"
+        case .notes: "note.text"
+        case .project: "folder"
+        }
+    }
 }
 
-/// Pages and projects on the left, the chosen one on the right.
+/// The sidebar lies on the desk, the chosen page on a sheet beside it.
 struct MainWindow: View {
     @Bindable var model: AppModel
+    @AppStorage("showsSidebar") private var showsSidebar = true
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar(model: model).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
-        } detail: {
-            NavigationStack(path: opened) {
-                page
+        HStack(spacing: 0) {
+            if showsSidebar {
+                Sidebar(model: model).frame(width: 212).transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            VStack(spacing: 0) {
+                WindowHeader(model: model, showsSidebar: $showsSidebar)
+                content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.page)
-                    .navigationDestination(for: URL.self) { folder in
-                        if let entry = model.meetings.entries.first(where: { $0.id == folder }) {
-                            MeetingView(meetings: model.meetings, projects: model.projects, meeting: entry.meeting).id(folder)
-                                .background(Theme.page)
-                        }
-                    }
-                    .toolbar { toolbar }
-                    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                    .clipShape(.rect(cornerRadius: 18))
+                    .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.line) }
+                    .padding(EdgeInsets(top: 0, leading: showsSidebar ? 0 : 8, bottom: 8, trailing: 8))
             }
         }
-        .searchable(text: $model.search, placement: .sidebar, prompt: "Search everything")
-        .onChange(of: model.search) {
-            // The results are a page, and an open meeting would hide them.
-            if !model.search.isEmpty { model.meetings.selection = nil }
-        }
-        .frame(minWidth: 860, minHeight: 520)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.projects.load() }
-        .alert("That did not work", isPresented: Binding(get: { model.projects.problem != nil }, set: { if !$0 { model.projects.problem = nil } })) {
-        } message: {
-            Text(model.projects.problem ?? "")
-        }
+        .background(Theme.desk)
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.accent)
+        .ignoresSafeArea()
+        .frame(minWidth: 940, minHeight: 600)
+        .sheet(item: $model.settings) { page in SettingsSheet(model: model, page: page) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.reload() }
+        .modifier(Problems(model: model))
     }
 
-    /// The open meeting lies on top of the page it was opened from.
-    private var opened: Binding<[URL]> {
-        Binding(get: { model.meetings.selection.map { [$0] } ?? [] }, set: { model.meetings.selection = $0.last })
-    }
-
-    @ViewBuilder private var page: some View {
-        if !model.search.isEmpty {
-            EntryPage(model: model, title: "Search", entries: model.entries.filter { $0.matches(model.search) }) {
-                ContentUnavailableView.search(text: model.search)
-            }
+    @ViewBuilder private var content: some View {
+        if let folder = model.meetings.selection, let entry = model.meetings.entries.first(where: { $0.id == folder }) {
+            MeetingView(model: model, meeting: entry.meeting).id(folder)
+        } else if !model.search.isEmpty {
+            SearchPage(model: model)
         } else {
             switch model.page {
             case .home, nil: HomePage(model: model)
-            case .meetings:
-                EntryPage(model: model, title: "Meetings", entries: model.entries.filter { if case .meeting = $0 { true } else { false } }) {
-                    ContentUnavailableView {
-                        Label("No meetings yet", systemImage: "person.wave.2")
-                    } description: {
-                        Text("Murmel offers to take notes when a call starts. You can also start by yourself.")
-                    } actions: {
-                        Button("Start Meeting") { Task { await model.meetings.start() } }
-                    }
-                }
-            case .dictations:
-                EntryPage(model: model, title: "Dictations", entries: model.entries.filter { if case .dictation = $0 { true } else { false } }) {
-                    TryDictation()
-                }
+            case .meetings: MeetingsPage(model: model)
+            case .insights: InsightsPage(model: model)
+            case .dictionary: DictionaryPage(model: model)
+            case .snippets: SnippetsPage(model: model)
+            case .style: StylePage(model: model)
+            case .transforms: TransformsPage(model: model)
+            case .notes: NotesPage(model: model)
             case .project(let id):
                 if let project = model.projects[id] { ProjectPage(model: model, project: project).id(id) }
-                else { ContentUnavailableView("This project is gone", systemImage: "folder") }
-            }
-        }
-    }
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            if let recording = model.meetings.recording {
-                Button { model.meetings.selection = recording.meeting.folder } label: {
-                    Label("Recording", systemImage: "record.circle.fill").foregroundStyle(.red)
-                }
-                .labelStyle(.titleAndIcon).help("Open the meeting that is being recorded")
-            } else {
-                Button("Start Meeting", systemImage: "record.circle") { Task { await model.meetings.start() } }
-                    .labelStyle(.titleAndIcon).help("Record the microphone and the Mac's sound")
+                else { EmptyNote(title: "This project is gone", symbol: "folder", text: "Its meetings, dictations and notes are still in Murmel.") }
             }
         }
     }
 }
 
-private struct Sidebar: View {
+/// Every part of the app can have something to say; one alert at a time.
+private struct Problems: ViewModifier {
     @Bindable var model: AppModel
-    @State private var isTargeted: Project.ID?
-    @State private var isNewTargeted = false
+
+    private var text: String? {
+        model.projects.problem ?? model.meetings.problem ?? model.history.problem ?? model.language.problem ?? model.notes.problem
+    }
+
+    func body(content: Content) -> some View {
+        content.alert("That did not work", isPresented: Binding(get: { text != nil }, set: { if !$0 { clear() } })) {
+        } message: {
+            Text(text ?? "")
+        }
+    }
+
+    private func clear() {
+        if model.projects.problem != nil { model.projects.problem = nil }
+        else if model.meetings.problem != nil { model.meetings.problem = nil }
+        else if model.history.problem != nil { model.history.problem = nil }
+        else if model.language.problem != nil { model.language.problem = nil }
+        else { model.notes.problem = nil }
+    }
+}
+
+/// The strip above the sheet: moves the window, searches, records, changes the look.
+private struct WindowHeader: View {
+    @Bindable var model: AppModel
+    @Binding var showsSidebar: Bool
+    @FocusState private var isFocused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let known = Set(model.entries.map(\.id))
-        List(selection: Binding(get: { model.search.isEmpty ? model.page : nil }, set: { if let page = $0 { model.show(page) } })) {
-            Label("Home", systemImage: "house").tag(Page.home)
-            Label("Meetings", systemImage: "person.wave.2").tag(Page.meetings)
-            Label("Dictations", systemImage: "text.quote").tag(Page.dictations)
-            Section("Projects") {
-                ForEach(model.projects.all) { project in
-                    Label {
-                        Text(project.name).lineLimit(1)
-                    } icon: {
-                        Image(systemName: "folder.fill").foregroundStyle(project.color.color)
-                    }
-                    .badge(project.items.count(where: known.contains) + (model.projects.files[project.id]?.count ?? 0))
-                    .padding(.vertical, 1)
-                    .listRowBackground(isTargeted == project.id ? RoundedRectangle(cornerRadius: 6).fill(project.color.color.opacity(0.25)).padding(.horizontal, 10) : nil)
-                    .takesDrops(isTargeted: Binding(
-                        get: { isTargeted == project.id },
-                        set: { isOver in
-                            if isOver { isTargeted = project.id } else if isTargeted == project.id { isTargeted = nil }
-                        })
-                    ) { model.projects.drop($0, on: project) }
-                    .contextMenu { ProjectActions(model: model, project: project) }
-                    .tag(Page.project(project.id))
+        HStack(spacing: 6) {
+            if !showsSidebar {
+                SidebarButton(showsSidebar: $showsSidebar).padding(.leading, 78)
+            }
+            Spacer()
+            if model.isSearching {
+                SearchField(text: $model.search, prompt: "Search everything")
+                    .frame(width: 300).focused($isFocused)
+                    .onAppear { isFocused = true }
+                    .onExitCommand(perform: endSearch)
+                Button("Done", action: endSearch).buttonStyle(.quiet).font(.system(size: 13))
+            } else {
+                Button("Search", systemImage: "magnifyingglass") { model.isSearching = true }
+                    .labelStyle(.iconOnly).buttonStyle(.quiet).help("Search everything (⌘F)")
+            }
+            RecordButton(meetings: model.meetings)
+            Button("Light or Dark", systemImage: scheme == .dark ? "sun.max" : "moon") { model.preferences.look = scheme == .dark ? .light : .dark }
+                .labelStyle(.iconOnly).buttonStyle(.quiet).help(scheme == .dark ? "Light" : "Dark")
+        }
+        .font(.system(size: 14))
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()).allowsWindowActivationEvents(true) }
+    }
+
+    private func endSearch() {
+        model.search = ""
+        model.isSearching = false
+    }
+}
+
+struct SidebarButton: View {
+    @Binding var showsSidebar: Bool
+
+    var body: some View {
+        Button("Sidebar", systemImage: "sidebar.leading") { withAnimation(.snappy(duration: 0.22)) { showsSidebar.toggle() } }
+            .labelStyle(.iconOnly).buttonStyle(.quiet).font(.system(size: 14)).help("Show or hide the sidebar")
+    }
+}
+
+/// Starts a meeting, or leads to the one that runs.
+private struct RecordButton: View {
+    let meetings: MeetingController
+
+    var body: some View {
+        if let recording = meetings.recording {
+            Button { meetings.selection = recording.meeting.folder } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(recording.isPaused ? Theme.orange : Theme.red).frame(width: 8, height: 8)
+                    RecordingTime(recording: recording)
                 }
-                Button("New Project", systemImage: "plus") { model.createProject() }
-                    .buttonStyle(.plain).foregroundStyle(isNewTargeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .help("You can also drop something here")
-                    .takesDrops(isTargeted: $isNewTargeted) { model.createProject(with: $0) }
+                .font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 6)
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                StatusLine(model: model)
-                SettingsLink { Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings")
-            }
-            .padding(.horizontal, 18).padding(.vertical, 10)
-        }
-    }
-}
-
-/// Says in one line whether Murmel is ready.
-private struct StatusLine: View {
-    let model: AppModel
-
-    var body: some View {
-        Group {
-            switch model.status {
-            case .loading: Text("Loading models…")
-            case .failed(let reason): Text(reason).foregroundStyle(.orange)
-            case .ready:
-                if model.hearsKey { Text("Hold right ⌥ and speak") } else { Text("Dictation key not allowed yet").foregroundStyle(.orange) }
-            }
-        }
-        .font(.caption).foregroundStyle(.secondary).lineLimit(3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// A page with a title and entries by day.
-struct EntryPage<Empty: View>: View {
-    let model: AppModel
-    let title: String
-    let entries: [LibraryEntry]
-    @ViewBuilder let empty: Empty
-
-    var body: some View {
-        if entries.isEmpty {
-            empty
+            .buttonStyle(.quiet).help("Open the meeting that is being recorded")
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(Theme.title)
+            Button("Start Meeting", systemImage: "record.circle") { Task { await meetings.start() } }
+                .labelStyle(.iconOnly).buttonStyle(.quiet).help("Record a meeting")
+        }
+    }
+}
+
+struct RecordingTime: View {
+    let recording: MeetingController.Recording
+
+    var body: some View {
+        TimelineView(.periodic(from: recording.start, by: 1)) { context in
+            Text(Self.text(recording.seconds(at: context.date))).monospacedDigit()
+        }
+        .accessibilityLabel(recording.isPaused ? "Paused" : "Recording")
+    }
+
+    static func text(_ seconds: TimeInterval) -> String {
+        Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: seconds < 3600 ? .minuteSecond : .hourMinuteSecond))
+    }
+}
+
+/// Everything that contains the searched words, by day.
+private struct SearchPage: View {
+    let model: AppModel
+
+    var body: some View {
+        let entries = model.entries.filter { $0.matches(model.search) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                PageHeader(title: "Search") { Text(entries.count == 1 ? "1 result" : "\(entries.count) results").foregroundStyle(.secondary) }
+                if entries.isEmpty {
+                    EmptyNote(title: "Nothing found", symbol: "magnifyingglass", text: "No meeting, dictation or note contains “\(model.search)”.")
+                } else {
                     DayList(model: model, days: Day.group(entries))
                 }
-                .pageWidth()
             }
+            .pageWidth()
         }
-    }
-}
-
-extension View {
-    func pageWidth() -> some View {
-        padding(EdgeInsets(top: 12, leading: 32, bottom: 40, trailing: 32))
-            .frame(maxWidth: Theme.width + 64, alignment: .leading)
-            .frame(maxWidth: .infinity)
     }
 }

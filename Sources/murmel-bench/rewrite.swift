@@ -16,7 +16,7 @@ func benchRewrite(_ model: URL, _ file: URL) async throws {
     let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
     let clock = ContinuousClock()
     var start = clock.now
-    let engine = try TextEngine(model, contextTokens: Rewriter.contextTokens)
+    let engine = try TextEngine(model, contextTokens: Ask.contextTokens)
     print("loaded \(model.lastPathComponent) in \(clock.now - start)")
     _ = try await Rewriter.run("Correct it.", on: "Test.", engine: engine)  // the first run prepares the GPU
 

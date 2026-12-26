@@ -1,14 +1,13 @@
-import AVFoundation
 import MurmelCore
+import QuickLook
 import SwiftUI
 
-/// One meeting: own notes and the summary in front, the conversation beside them.
+/// One meeting: summary, own notes and pictures in front, the conversation beside them.
 struct MeetingView: View {
-    let meetings: MeetingController
-    let projects: Projects
+    let model: AppModel
     let meeting: Meeting
 
-    enum Page: String, CaseIterable { case summary = "Summary", notes = "Notes" }
+    enum Part { case summary, notes, pictures }
 
     @State private var info = MeetingInfo(title: "", start: .now)
     @State private var title = ""
@@ -17,30 +16,53 @@ struct MeetingView: View {
     @State private var transcript: Transcript?
     @State private var liveTurns: [Turn] = []
     @State private var summary: Summary?
-    @State private var page = Page.notes
+    @State private var versions: [Int] = []
+    /// An older version the user looks at; nil for the newest.
+    @State private var version: Int?
+    @State private var pictures: [Meeting.Picture] = []
+    @State private var part = Part.notes
     @State private var isLoaded = false
-    @State private var showsConversation = true
-    /// The turn the summary points to.
-    @State private var target: Int?
-    @State private var player = Player()
+    @State private var isTargeted = false
+    @AppStorage("showsConversation") private var showsConversation = true
     @FocusState private var isWriting: Bool
     /// A new window selects its first text field, and the next key would replace the title. So the field comes later.
     @State private var canEditTitle = false
 
-    private var recording: MeetingController.Recording? {
-        meetings.recording?.meeting == meeting ? meetings.recording : nil
-    }
+    private var meetings: MeetingController { model.meetings }
+    private var recording: MeetingController.Recording? { meetings.recording?.meeting == meeting ? meetings.recording : nil }
+    private var isWorking: Bool { meetings.working[meeting.folder] != nil }
+    private var place: Asker.Place { .init(name: meeting.folder.lastPathComponent, entries: [.meeting(meeting.folder.lastPathComponent)]) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            front
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                tabs
+                front
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .bottom) {
+                if transcript != nil {
+                    AskBar(model: model, place: place, prompt: "Ask about this meeting") { turn in
+                        showsConversation = true
+                        model.target = turn
+                    }
+                }
+            }
+            if showsConversation {
+                Theme.line.frame(width: 1)
+                ConversationView(
+                    model: model, meeting: meeting, info: info, transcript: transcript, turns: recording?.turns ?? transcript?.turns ?? liveTurns,
+                    pauses: recording?.pauses ?? info.pauses ?? [], isRecording: recording != nil
+                )
+                .frame(width: 330).transition(.move(edge: .trailing))
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .inspector(isPresented: $showsConversation) {
-            conversation.inspectorColumnWidth(min: 260, ideal: 340, max: 560)
+        .takesDrops(isTargeted: $isTargeted) { dropped in
+            meetings.add(pictures: dropped, to: meeting)
+            part = .pictures
         }
-        .toolbar { toolbar }
+        .overlay { if isTargeted { RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.accent, lineWidth: 3).allowsHitTesting(false) } }
         .task(id: meetings.changes[meeting.folder, default: 0]) { load() }
         .task(id: notes) {
             // Saves a moment after the last key press.
@@ -54,160 +76,141 @@ struct MeetingView: View {
             if !Task.isCancelled { saveTitle() }
         }
         .onAppear {
+            if model.target != nil { showsConversation = true }
             Task {
                 isWriting = recording != nil
                 try? await Task.sleep(for: .milliseconds(300))
                 canEditTitle = true
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .saveNow)) { _ in
-            saveNotes()
-            saveTitle()
-        }
-        .onDisappear {
-            saveNotes()
-            saveTitle()
-            player.stop()
-        }
+        .onReceive(NotificationCenter.default.publisher(for: .saveNow)) { _ in save() }
+        .onDisappear(perform: save)
     }
 
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Group {
-                if canEditTitle {
-                    TextField(info.displayTitle, text: $title)
-                        .textFieldStyle(.plain)
-                        .onSubmit { saveTitle() }
-                        .accessibilityLabel("Title")
-                } else {
-                    Text(info.displayTitle).lineLimit(1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button("Back", systemImage: "chevron.left") { meetings.selection = nil }.labelStyle(.iconOnly).buttonStyle(.quiet).font(.system(size: 14, weight: .medium)).help("Back")
+                    .padding(.leading, -8)
+                Group {
+                    if canEditTitle {
+                        TextField(info.displayTitle, text: $title).textFieldStyle(.plain).onSubmit(saveTitle).accessibilityLabel("Title")
+                    } else {
+                        Text(info.displayTitle).lineLimit(1)
+                    }
+                }
+                .font(Theme.title)
+                Spacer(minLength: 8)
+                CopyButton(title: "Copy Everything") { meeting.text }.buttonStyle(.softRound).disabled(transcript == nil && notes.isEmpty)
+                Menu("More", systemImage: "ellipsis") { menu }.menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly).buttonStyle(.softRound).fixedSize()
+                Button("Conversation", systemImage: "sidebar.trailing") { withAnimation(.snappy(duration: 0.22)) { showsConversation.toggle() } }
+                    .labelStyle(.iconOnly).buttonStyle(.softRound).help("Show or hide the conversation")
+            }
+            HStack(spacing: 8) {
+                Text(subtitle).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(1)
+                if let project = model.projects.project(of: .meeting(meeting.folder.lastPathComponent)) {
+                    Button { model.show(.project(project.id)) } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(project.color.color).frame(width: 7, height: 7)
+                            Text(project.name)
+                        }
+                        .font(.system(size: 11.5)).padding(.horizontal, 8).frame(height: 21).background(Theme.soft, in: .capsule)
+                    }
+                    .buttonStyle(.plain).help("Open the project")
                 }
             }
-            .font(.title.weight(.semibold))
-            Text(subtitle).font(.callout).foregroundStyle(.secondary)
-            if let recording { RecordingBar(recording: recording) { meetings.stop() }.padding(.top, 8) }
+            if let recording { RecordingBar(model: model, recording: recording) { part = .pictures }.padding(.top, 8) }
             if let step = meetings.working[meeting.folder] { WorkingBar(step: step).padding(.top, 8) }
             if let warning = info.warning { ProblemLabel(text: warning) }
             if let problem = info.failure ?? meetings.problems[meeting.folder] {
                 ProblemLabel(text: problem)
-                if recording == nil, meetings.working[meeting.folder] == nil {
-                    Button("Try Again") { meetings.finishWork(on: meeting) }
-                }
+                if recording == nil, !isWorking { Button("Try Again") { meetings.finishWork(on: meeting) }.buttonStyle(.soft) }
             }
         }
-        .padding(EdgeInsets(top: 20, leading: 24, bottom: 12, trailing: 24))
+        .padding(EdgeInsets(top: 28, leading: 32, bottom: 8, trailing: 24))
     }
 
     private var subtitle: String {
-        var parts = [info.start.formatted(date: .long, time: .shortened)]
-        if let end = info.end {
-            parts.append(MeetingInfo.length(end.timeIntervalSince(info.start)))
-        }
-        if let app = info.app { parts.append(app) }
-        return parts.joined(separator: " · ")
+        [info.start.formatted(date: .long, time: .shortened), info.seconds.map(MeetingInfo.length), info.app ?? info.source].compactMap(\.self).joined(separator: " · ")
     }
 
-    // MARK: Notes and summary
+    @ViewBuilder private var menu: some View {
+        ProjectMenu(projects: model.projects, item: .meeting(meeting.folder.lastPathComponent))
+        Divider()
+        Menu("Summarize Again", systemImage: "arrow.clockwise") {
+            Button("In the Language That Was Spoken") { summarize(nil) }
+            Button("In German") { summarize("German") }
+            Button("In English") { summarize("English") }
+        }
+        .disabled(transcript == nil || isWorking || recording != nil)
+        if meeting.isTranscriptEdited { Button("Restore the Conversation as Heard", systemImage: "arrow.uturn.backward") { meetings.restoreTranscript(of: meeting) } }
+        Button("Copy Question About Recording", systemImage: "square.on.square") { Consent.copy() }
+        Divider()
+        Button("Show in Finder", systemImage: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([meeting.folder]) }
+        Button("Move to Trash", systemImage: "trash", role: .destructive) { meetings.moveToTrash(meeting) }.disabled(recording != nil || isWorking)
+    }
+
+    private func summarize(_ language: String?) {
+        saveNotes()
+        version = nil
+        meetings.summarizeAgain(meeting, language: language)
+    }
+
+    // MARK: Front
+
+    private var tabs: some View {
+        HStack(spacing: 8) {
+            Tabs(selection: $part, items: (summary == nil ? [] : [(.summary, "Summary")]) + [(.notes, "My Notes"), (.pictures, pictures.isEmpty ? "Pictures" : "Pictures (\(pictures.count))")])
+            switch part {
+            case .summary:
+                if versions.count > 1 { versionMenu }
+                if let shown { CopyButton(title: "Copy Summary", showsTitle: true) { shown.text(transcript ?? .empty, title: title) }.buttonStyle(.quiet).font(.system(size: 12.5)) }
+            case .notes:
+                if !notes.isEmpty { CopyButton(title: "Copy Notes", showsTitle: true) { RichText(notes) }.buttonStyle(.quiet).font(.system(size: 12.5)) }
+            case .pictures: EmptyView()
+            }
+        }
+        .padding(EdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 24))
+    }
+
+    private var versionMenu: some View {
+        Menu(version.map { "Version \($0)" } ?? "Newest Version") {
+            ForEach(versions.reversed(), id: \.self) { number in
+                Button(number == versions.last ? "Newest Version" : "Version \(number)") { version = number == versions.last ? nil : number }
+            }
+        }
+        .menuStyle(.button).buttonStyle(.quiet).font(.system(size: 12.5)).fixedSize()
+    }
+
+    /// The version the user looks at.
+    private var shown: Summary? { version.flatMap(meeting.summary(version:)) ?? summary }
 
     @ViewBuilder private var front: some View {
-        HStack {
-            if summary != nil {
-                Picker("Show", selection: $page) {
-                    ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            Spacer()
-            if page == .summary, let summary {
-                CopyButton(title: "Copy Summary", showsTitle: true) { summary.text(transcript ?? .empty, title: title) }
-            } else if !notes.isEmpty {
-                CopyButton(title: "Copy Notes", showsTitle: true) { RichText(notes) }
-            }
-        }
-        .frame(maxWidth: SummaryView.width)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 8)
-        if page == .summary, let summary {
-            SummaryView(summary: summary, transcript: transcript) {
-                showsConversation = true
-                target = $0
-            }
-        } else {
-            NotesEditor(text: $notes).focused($isWriting)
-        }
-    }
-
-    // MARK: Conversation
-
-    @ViewBuilder private var conversation: some View {
-        let turns = recording?.turns ?? transcript?.turns ?? liveTurns
-        if turns.isEmpty {
-            ContentUnavailableView(
-                recording == nil ? "Nobody spoke" : "Listening…", systemImage: "waveform",
-                description: Text(recording == nil ? "" : "What is said appears here after a short pause."))
-        } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(turns) { turn in
-                            TurnView(
-                                turn: turn, speaker: transcript?.speakers.first { $0.id == turn.speaker },
-                                attendees: info.attendees, isTarget: target == turn.id,
-                                isPlaying: player.isPlaying(turn),
-                                play: FileManager.default.fileExists(atPath: meeting.audio.path) && transcript != nil
-                                    ? { player.toggle(turn, in: meeting.audio) } : nil,
-                                rename: transcript == nil ? nil : { meetings.rename(turn.speaker, in: meeting, to: $0) }
-                            )
-                            .id(turn.id)
+        switch part {
+        case .summary:
+            if let shown {
+                VStack(alignment: .leading, spacing: 0) {
+                    if version != nil {
+                        HStack {
+                            Text("This is an earlier version.").foregroundStyle(.secondary)
+                            Button("Use This One") {
+                                meetings.save(shown, in: meeting)
+                                version = nil
+                            }
+                            .buttonStyle(.soft)
                         }
+                        .font(Theme.body).padding(EdgeInsets(top: 14, leading: 32, bottom: 0, trailing: 24))
                     }
-                    .padding(20)
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    HStack {
-                        Text("Conversation").font(.headline)
-                        Spacer()
-                        CopyButton(title: "Copy Conversation", showsTitle: true) {
-                            (transcript ?? Transcript(speakers: [], turns: turns)).text
-                        }
+                    SummaryView(summary: shown, transcript: transcript, change: version == nil ? { meetings.save($0, in: meeting) } : nil) {
+                        showsConversation = true
+                        model.target = $0
                     }
-                    .padding(EdgeInsets(top: 14, leading: 20, bottom: 4, trailing: 20))
-                    .background(.bar)
-                }
-                .onChange(of: target) { _, target in
-                    if let target { withAnimation { proxy.scrollTo(target, anchor: .center) } }
-                }
-                .onChange(of: recording?.turns.count) {
-                    if let last = recording?.turns.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
-        }
-    }
-
-    // MARK: Toolbar
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Menu("More", systemImage: "ellipsis") {
-                ProjectMenu(projects: projects, item: .meeting(meeting.folder.lastPathComponent))
-                Divider()
-                Button("Summarize Again") {
-                    saveNotes()
-                    meetings.summarizeAgain(meeting)
-                }
-                .disabled(transcript == nil || meetings.working[meeting.folder] != nil)
-                Button("Copy Question About Recording") { Consent.copy() }
-                Divider()
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([meeting.folder]) }
-            }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button("Conversation", systemImage: "sidebar.trailing") { showsConversation.toggle() }
-                .help("Show or hide the conversation")
+        case .notes: NotesField(text: $notes).focused($isWriting)
+        case .pictures: PictureGrid(meetings: meetings, meeting: meeting, pictures: pictures)
         }
     }
 
@@ -223,12 +226,19 @@ struct MeetingView: View {
             savedNotes = notes
         }
         let hadSummary = summary != nil
+        versions = meeting.summaryVersions
         summary = meeting.summary
         transcript = meeting.transcript
+        pictures = meeting.pictures
         if transcript == nil { liveTurns = meeting.liveTurns }
-        // Never takes the editor away from somebody who is writing.
-        if summary != nil, !hadSummary, !isWriting { page = .summary }
+        // Never takes the field away from somebody who is writing.
+        if summary != nil, !hadSummary, !isWriting { part = .summary }
         isLoaded = true
+    }
+
+    private func save() {
+        saveNotes()
+        saveTitle()
     }
 
     private func saveNotes() {
@@ -236,7 +246,7 @@ struct MeetingView: View {
         do {
             try meeting.save(notes: notes)
             savedNotes = notes
-        } catch { NSSound.beep() }
+        } catch { meetings.problem = error.localizedDescription }
     }
 
     private func saveTitle() {
@@ -245,44 +255,60 @@ struct MeetingView: View {
             try meeting.update { $0.title = title }
             info.title = title
             meetings.changed(meeting)
-        } catch { NSSound.beep() }
+        } catch { meetings.problem = error.localizedDescription }
     }
 }
+
+// MARK: Parts of the header
 
 private struct ProblemLabel: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 8)
+        Label(text, systemImage: "exclamationmark.triangle").font(.system(size: 12.5)).foregroundStyle(Theme.orange).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
     }
 }
 
 private struct RecordingBar: View {
+    let model: AppModel
     let recording: MeetingController.Recording
-    let stop: () -> Void
+    let onPicture: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: recording.start, by: 1)) { context in
-            let time = context.date.timeIntervalSince(recording.start)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Circle().fill(.red).frame(width: 9, height: 9).accessibilityLabel("Recording")
-                    Text(Duration.seconds(max(0, time)).formatted(.time(pattern: time < 3600 ? .minuteSecond : .hourMinuteSecond)))
-                        .monospacedDigit()
-                    Button("Finish", action: stop).buttonStyle(.borderedProminent).controlSize(.small)
+                    Circle().fill(recording.isPaused ? Theme.orange : Theme.red).frame(width: 9, height: 9)
+                    RecordingTime(recording: recording).font(.system(size: 14, weight: .medium))
+                    if recording.isPaused { Text("Paused").font(.system(size: 12.5)).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("Picture of a Window", systemImage: "camera.viewfinder") { take(choosing: false) }.labelStyle(.iconOnly).buttonStyle(.softRound)
+                        .help(model.screen.hasChoice ? "Take another picture of the same window" : "Take a picture of a window")
+                        .contextMenu { Button("Choose Another Window…") { take(choosing: true) } }
+                    Button(recording.isPaused ? "Resume" : "Pause", systemImage: recording.isPaused ? "play.fill" : "pause.fill") { model.meetings.togglePause() }.buttonStyle(.soft)
+                    Button("Finish", systemImage: "stop.fill") { model.meetings.stop() }.buttonStyle(.ink)
                 }
-                if !recording.hearsOthers, recording.app != nil, time > 20 {
+                .padding(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 8)).background(Theme.soft, in: .rect(cornerRadius: 12))
+                if !recording.hearsOthers, recording.app != nil, !recording.isPaused, recording.seconds(at: context.date) > 20 {
                     HStack {
                         Text("No sound from the others yet. Murmel may need the permission “System Audio Recording”.")
-                        Button("Open Settings", action: Permission.openSystemAudioSettings)
-                        .buttonStyle(.link)
+                        Button("Open Settings", action: Permission.openSystemAudioSettings).buttonStyle(.plain).foregroundStyle(Theme.accent)
                     }
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.system(size: 12.5)).foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private func take(choosing: Bool) {
+        let meeting = recording.meeting
+        Task {
+            do {
+                guard let picture = try await model.screen.take(choosing: choosing) else { return }
+                model.meetings.add(pictures: [.picture(picture, .png)], to: meeting)
+                onPicture()
+            } catch { model.meetings.problem = error.localizedDescription }
         }
     }
 }
@@ -295,73 +321,134 @@ private struct WorkingBar: View {
             switch step {
             case .voices: Text("Telling the voices apart…")
             case .transcript(let share):
-                Text("Writing the transcript…")
+                Text("Writing the conversation…")
                 ProgressView(value: share).frame(width: 140)
             case .sound: Text("Saving the sound…")
             case .summary: Text("Writing the summary…")
             }
             if case .transcript = step {} else { ProgressView().controlSize(.small) }
         }
-        .font(.callout)
-        .foregroundStyle(.secondary)
+        .font(.system(size: 12.5)).foregroundStyle(.secondary)
     }
 }
 
-private struct NotesEditor: View {
+// MARK: Notes and pictures
+
+private struct NotesField: View {
     @Binding var text: String
 
     var body: some View {
         TextEditor(text: $text)
-            .font(.system(size: 15))
-            .lineSpacing(5)
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, 19)  // the editor adds 5 points itself
+            .font(.system(size: 15)).lineSpacing(5).scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 80, for: .scrollContent)
+            .padding(EdgeInsets(top: 16, leading: 27, bottom: 0, trailing: 20))  // the editor adds 5 points itself
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("Write down what matters to you. The summary pays special attention to it.")
-                        .font(.system(size: 15)).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 24).allowsHitTesting(false)
+                        .font(.system(size: 15)).foregroundStyle(.tertiary).padding(EdgeInsets(top: 16, leading: 32, bottom: 0, trailing: 20)).allowsHitTesting(false)
                 }
             }
     }
 }
 
-struct SummaryView: View {
-    static let width: CGFloat = 760
-
-    let summary: Summary
-    let transcript: Transcript?
-    /// Shows the place in the conversation.
-    let show: (Int) -> Void
+private struct PictureGrid: View {
+    let meetings: MeetingController
+    let meeting: Meeting
+    let pictures: [Meeting.Picture]
+    @State private var preview: URL?
+    @State private var picksFiles = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(summary.overview).lineSpacing(4).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .copyable { RichText(summary.overview) }
-                    if let doubtful = summary.doubtful { DoubtLabel(facts: doubtful, place: "in the conversation") }
-                    if let transcript, !transcript.unconfirmed.isEmpty {
-                        Text("Not confirmed yet: \(transcript.unconfirmed.formatted()). Click a name in the conversation to confirm it.")
-                            .font(.caption).foregroundStyle(.secondary)
+            if pictures.isEmpty {
+                EmptyNote(title: "No pictures yet", symbol: "photo.on.rectangle", text: "Drop screenshots here, or take a picture of a window while the meeting is recorded.") {
+                    Button("Add Pictures…") { picksFiles = true }.buttonStyle(.soft)
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], alignment: .leading, spacing: 14) {
+                    ForEach(pictures) { picture in
+                        FileTile(file: picture.file, label: picture.time.map { RecordingTime.text($0) }, isSelected: preview == picture.file) { preview = picture.file }
+                            .contextMenu {
+                                Button("Open", systemImage: "arrow.up.forward") { NSWorkspace.shared.open(picture.file) }
+                                Button("Copy", systemImage: "square.on.square") {
+                                    guard let image = NSImage(contentsOf: picture.file) else { return }
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.writeObjects([image])
+                                }
+                                Button("Show in Finder", systemImage: "magnifyingglass") { NSWorkspace.shared.activateFileViewerSelecting([picture.file]) }
+                                Divider()
+                                Button("Move to Trash", systemImage: "trash", role: .destructive) { meetings.remove(picture, from: meeting) }
+                            }
                     }
                 }
-                ForEach(summary.sections(transcript ?? .empty)) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(section.title).font(.headline).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .copyable("Copy Section") { section.text }
-                        ForEach(section.items.indices, id: \.self) { index in
-                            PointView(item: section.items[index], transcript: transcript, show: show)
+                Button("Add Pictures…", systemImage: "plus") { picksFiles = true }.buttonStyle(.soft).padding(.top, 14).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .contentMargins(.bottom, 80, for: .scrollContent)
+        .padding(EdgeInsets(top: 18, leading: 32, bottom: 0, trailing: 24))
+        .quickLookPreview($preview, in: pictures.map(\.file))
+        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let files): meetings.add(pictures: files.map(Dropped.file), to: meeting)
+            case .failure(let error): meetings.problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: Summary
+
+struct SummaryView: View {
+    let summary: Summary
+    let transcript: Transcript?
+    /// Saves a corrected summary; nil while an earlier version is shown.
+    var change: ((Summary) -> Void)?
+    /// Shows the place in the conversation.
+    let show: (Int) -> Void
+    @State private var editsOverview = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if editsOverview, let change {
+                        TextCorrection(text: summary.overview) { text in
+                            editsOverview = false
+                            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+                            var new = summary
+                            new.overview = text
+                            new.doubtful = nil
+                            change(new)
+                        }
+                    } else {
+                        Text(summary.overview).lineSpacing(5).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            .copyable(edit: change == nil ? nil : { editsOverview = true }) { RichText(summary.overview) }
+                    }
+                    if let doubtful = summary.doubtful { DoubtLabel(facts: doubtful, place: "in the conversation") }
+                    if let transcript, !transcript.unconfirmed.isEmpty {
+                        Text("Not confirmed yet: \(transcript.unconfirmed.formatted()). Click a name in the conversation to confirm it.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                }
+                let sections = summary.sections(transcript ?? .empty)
+                ForEach(sections.indices, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(sections[index].title).font(.system(size: 15, weight: .semibold)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            .copyable("Copy Section") { sections[index].text }.accessibilityAddTraits(.isHeader)
+                        ForEach(sections[index].items.indices, id: \.self) { item in
+                            PointView(item: sections[index].items[item], transcript: transcript, show: show, change: change.map { change in
+                                { text in
+                                    var new = summary
+                                    new.setText(text, section: sections[index].id, item: item)
+                                    change(new)
+                                }
+                            })
                         }
                     }
                 }
             }
             .font(.system(size: 14))
-            .padding(EdgeInsets(top: 4, leading: 24, bottom: 32, trailing: 24))
-            .frame(maxWidth: Self.width + 48, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 20, leading: 32, bottom: 90, trailing: 24))
+            .frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -371,8 +458,7 @@ private struct DoubtLabel: View {
     let place: String
 
     var body: some View {
-        Label("Please check \(facts.formatted()): not said \(place) in this form.", systemImage: "questionmark.circle")
-            .font(.caption).foregroundStyle(.orange)
+        Label("Please check \(facts.formatted()): not said \(place) in this form.", systemImage: "questionmark.circle").font(.system(size: 11.5)).foregroundStyle(Theme.orange)
     }
 }
 
@@ -380,6 +466,9 @@ private struct PointView: View {
     let item: Summary.Section.Item
     let transcript: Transcript?
     let show: (Int) -> Void
+    /// Takes the corrected text; an empty one removes the point.
+    let change: ((String) -> Void)?
+    @State private var isEditing = false
 
     private var text: Text {
         let person = item.person.isEmpty ? Text("") : Text("\(Text(item.person).bold())  ")
@@ -388,136 +477,27 @@ private struct PointView: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("•").foregroundStyle(.tertiary)
-            VStack(alignment: .leading, spacing: 3) {
-                text.lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                if let doubtful = item.point.doubtful {
-                    DoubtLabel(facts: doubtful, place: "at this place")
+        if isEditing, let change {
+            TextCorrection(text: item.point.text) { text in
+                isEditing = false
+                if let text { change(text) }
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Circle().fill(Theme.accent.opacity(0.7)).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
+                VStack(alignment: .leading, spacing: 3) {
+                    text.lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if let doubtful = item.point.doubtful { DoubtLabel(facts: doubtful, place: "at this place") }
+                }
+                Spacer(minLength: 12)
+                if let turn = transcript?.turns.first(where: { $0.id == item.point.turns.first }) {
+                    Button(turn.clock) { show(turn.id) }.buttonStyle(.plain).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).help("Show in the conversation")
                 }
             }
-            Spacer(minLength: 12)
-            if let turn = transcript?.turns.first(where: { $0.id == item.point.turns.first }) {
-                Button(turn.clock) { show(turn.id) }
-                    .buttonStyle(.plain).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("Show in the conversation")
+            // Alone, a point is a sentence and not a list.
+            .copyable(edit: change == nil ? nil : { isEditing = true }, remove: change.map { change in { change("") } }) {
+                RichText([item.person.isEmpty ? .paragraph(item.point.text) : .paragraph(lead: item.person, item.point.text)])
             }
         }
-        // Alone, a point is a sentence and not a list.
-        .copyable { RichText([item.person.isEmpty ? .paragraph(item.point.text) : .paragraph(lead: item.person, item.point.text)]) }
-    }
-}
-
-private struct TurnView: View {
-    let turn: Turn
-    let speaker: Speaker?
-    let attendees: [String]
-    let isTarget: Bool
-    let isPlaying: Bool
-    let play: (() -> Void)?
-    let rename: ((String) -> Void)?
-    @State private var isNaming = false
-
-    private var label: String { speaker?.label ?? (turn.speaker == 0 ? "Me" : "Others") }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Button(label) { isNaming = true }
-                    .buttonStyle(.plain)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(turn.speaker == 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(SpeakerColor.of(turn.speaker)))
-                    .disabled(rename == nil)
-                    .help(rename == nil ? "" : "Change the name")
-                    .popover(isPresented: $isNaming, arrowEdge: .bottom) {
-                        if let rename {
-                            NameEditor(speaker: speaker, attendees: attendees) {
-                                isNaming = false
-                                rename($0)
-                            }
-                        }
-                    }
-                Text(turn.clock).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-                if let play {
-                    Button(isPlaying ? "Stop" : "Play", systemImage: isPlaying ? "stop.fill" : "play.fill", action: play)
-                        .labelStyle(.iconOnly).buttonStyle(.plain).font(.caption2).foregroundStyle(.tertiary)
-                }
-            }
-            Text(turn.text).lineSpacing(3).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .copyable { RichText(turn.text) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(isTarget ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
-        .padding(-8)
-    }
-}
-
-enum SpeakerColor {
-    private static let all: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
-    static func of(_ speaker: Int) -> Color { all[(speaker - 1) % all.count] }
-}
-
-struct NameEditor: View {
-    let speaker: Speaker?
-    let attendees: [String]
-    let done: (String) -> Void
-    @State private var name = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let guess = speaker?.guess {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(guess.source == .voice ? "The voice sounds like \(guess.name)." : "Introduced as \(guess.name):")
-                    if let quote = guess.quote { Text("“\(quote)”").italic().foregroundStyle(.secondary).lineLimit(3) }
-                }
-                .font(.callout)
-                Button("Yes, this is \(guess.name)") { done(guess.name) }.buttonStyle(.borderedProminent)
-                Divider()
-            }
-            TextField("Name", text: $name).onSubmit { if !name.isEmpty { done(name) } }
-            if !attendees.isEmpty {
-                Text("Invited").font(.caption).foregroundStyle(.secondary)
-                ForEach(attendees, id: \.self) { person in
-                    Button(person) { done(person) }.buttonStyle(.link)
-                }
-            }
-            Text("Murmel remembers the voice for the next meeting.").font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(width: 260, alignment: .leading)
-        .onAppear { name = speaker?.name ?? "" }
-    }
-}
-
-/// Plays one turn of a meeting.
-@MainActor @Observable final class Player {
-    private var player: AVAudioPlayer?
-    private var turn: Int?
-    private var end: Task<Void, Never>?
-
-    func isPlaying(_ turn: Turn) -> Bool { self.turn == turn.id }
-
-    func toggle(_ turn: Turn, in file: URL) {
-        let wasPlaying = isPlaying(turn)
-        stop()
-        guard !wasPlaying, let player = try? AVAudioPlayer(contentsOf: file) else { return }
-        self.player = player
-        self.turn = turn.id
-        player.currentTime = max(0, turn.start - 0.2)
-        player.play()
-        end = Task {
-            try? await Task.sleep(for: .seconds(turn.end - turn.start + 0.6))
-            if !Task.isCancelled { stop() }
-        }
-    }
-
-    func stop() {
-        end?.cancel()
-        player?.stop()
-        player = nil
-        turn = nil
     }
 }

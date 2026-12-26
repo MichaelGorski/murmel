@@ -25,15 +25,12 @@ struct ProjectPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 if files.isEmpty, entries.isEmpty {
-                    ContentUnavailableView {
-                        Label("Nothing here yet", systemImage: "square.and.arrow.down")
-                    } description: {
-                        Text("Drag meetings and dictations onto the project in the sidebar. Screenshots, sound files and other documents can come from the Finder.")
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 280)
+                    EmptyNote(
+                        title: "Nothing here yet", symbol: "square.and.arrow.down",
+                        text: "Drag meetings, dictations and notes onto the project in the sidebar. Screenshots, sound files and other documents can come from the Finder.")
                 }
                 if !files.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: 14)], alignment: .leading, spacing: 14) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 12)], alignment: .leading, spacing: 12) {
                         ForEach(files, id: \.self) { file in
                             FileTile(file: file, isSelected: preview == file) { preview = file }
                                 .contextMenu { menu(for: file) }
@@ -43,6 +40,10 @@ struct ProjectPage: View {
                 DayList(model: model, days: Day.group(entries), showsProject: false)
             }
             .pageWidth()
+            .padding(.bottom, 56)
+        }
+        .overlay(alignment: .bottom) {
+            if !entries.isEmpty { AskBar(model: model, place: .init(name: project.id.uuidString, entries: items), prompt: "Ask about \(project.name)") }
         }
         .quickLookPreview($preview, in: files)
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -54,7 +55,7 @@ struct ProjectPage: View {
         .takesDrops(isTargeted: $isTargeted) { model.projects.drop($0, on: project) }
         .overlay {
             if isTargeted {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(project.color.color, lineWidth: 3).padding(8).allowsHitTesting(false)
+                RoundedRectangle(cornerRadius: 18).strokeBorder(project.color.color, lineWidth: 3).allowsHitTesting(false)
             }
         }
         .onAppear {
@@ -90,9 +91,9 @@ struct ProjectPage: View {
             }
             .font(Theme.title)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Add Files…", systemImage: "plus") { picksFiles = true }
             Menu("More", systemImage: "ellipsis") { ProjectActions(model: model, project: project) }
-                .menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize()
+                .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly).buttonStyle(.softRound).fixedSize()
+            Button("Add Files…") { picksFiles = true }.buttonStyle(.ink)
         }
     }
 
@@ -134,7 +135,7 @@ struct ProjectActions: View {
         let count = model.projects.files[project.id]?.count ?? 0
         let alert = NSAlert()
         alert.messageText = "Move the project “\(project.name)” to the Trash?"
-        alert.informativeText = "Its meetings and dictations stay in Murmel."
+        alert.informativeText = "Its meetings, dictations and notes stay in Murmel."
             + (count > 0 ? " \(count == 1 ? "The file" : "The \(count) files") in it will be in the Trash too." : "")
         alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
@@ -144,32 +145,37 @@ struct ProjectActions: View {
     }
 }
 
-private struct FileTile: View {
+/// A file with its picture.
+struct FileTile: View {
     let file: URL
+    /// Instead of the name of the file.
+    var label: String?
     let isSelected: Bool
     let open: () -> Void
     @State private var picture: NSImage?
+    @State private var isHovered = false
     @Environment(\.displayScale) private var scale
 
     var body: some View {
         Button(action: open) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 ZStack {
                     if let picture { Image(nsImage: picture).resizable().scaledToFit().clipShape(.rect(cornerRadius: 4)) }
                     else { Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data)).resizable().scaledToFit().padding(16) }
                 }
-                .frame(height: 92).frame(maxWidth: .infinity)
-                Text(file.lastPathComponent).font(.caption).lineLimit(1).truncationMode(.middle)
+                .frame(height: 96).frame(maxWidth: .infinity)
+                Text(label ?? file.lastPathComponent).font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
             }
             .padding(10)
             .card()
+            .overlay { if isHovered || isSelected { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.accent.opacity(isSelected ? 1 : 0.45), lineWidth: 1.5) } }
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .draggable(file)
         .help(file.lastPathComponent)
         .task(id: file) {
-            let request = QLThumbnailGenerator.Request(
-                fileAt: file, size: CGSize(width: 180, height: 92), scale: scale, representationTypes: .thumbnail)
+            let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 260, height: 96), scale: scale, representationTypes: .thumbnail)
             picture = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
         }
     }

@@ -60,9 +60,6 @@ public struct Transform: Codable, Sendable, Identifiable, Hashable {
 
 /// Changes texts with the large model.
 public enum Rewriter {
-    /// Up to about 3,000 words.
-    public static let contextTokens = 16_384
-
     public static func run(_ instructions: String, on text: String, engine: TextEngine) async throws -> String {
         let answer = try await engine.complete(
             system: """

@@ -2,6 +2,9 @@ import Foundation
 
 /// Answers questions from what is in the library: finds the places that matter and lets the large model read only those.
 public enum Ask {
+    /// Enough for the excerpts of `rank` and for the longest text a transform takes.
+    public static let contextTokens = 24_576
+
     /// A piece of a meeting, a dictation or a note.
     public struct Excerpt: Codable, Sendable, Equatable {
         public let id: EntryID
@@ -80,6 +83,18 @@ public enum Ask {
         }
         if let open { result.append(excerpt(open.text, turn: open.turn)) }
         return result
+    }
+
+    /// A dictation or a note, in pieces when it is long.
+    public static func excerpts(of text: String, id: EntryID, title: String, date: Date) -> [Excerpt] {
+        var pieces: [String] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            // A single paragraph can be longer than a piece.
+            for part in Cleanup.parts(of: String(line), limit: 200) {
+                if let last = pieces.last, last.count + part.count < 1_400 { pieces[pieces.count - 1] = "\(last)\n\(part)" } else { pieces.append(part) }
+            }
+        }
+        return pieces.map { Excerpt(id: id, title: title, date: date, text: $0) }
     }
 
     // MARK: Search

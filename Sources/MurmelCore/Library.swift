@@ -73,6 +73,10 @@ public struct DictationLog: Sendable {
         try Data(kept.joined(separator: Data("\n".utf8)) + (kept.isEmpty ? Data() : Data("\n".utf8))).write(to: file, options: .atomic)
     }
 
+    public func removeAll() throws {
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+    }
+
     private func lines() -> [Data] { ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n")) }
     private static func read(_ line: Data) -> Dictation? { try? JSON.decoder.decode(Dictation.self, from: line) }
 }
@@ -104,10 +108,6 @@ public struct DictationSounds: Sendable {
 
     public func remove(_ date: Date) throws {
         if FileManager.default.fileExists(atPath: file(date).path) { try FileManager.default.removeItem(at: file(date)) }
-    }
-
-    public func removeOlder(than days: Int, now: Date = .now) {
-        for date in all() where now.timeIntervalSince(date) > Double(days) * 86_400 { try? remove(date) }
     }
 }
 

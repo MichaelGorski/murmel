@@ -79,7 +79,7 @@ private final class Drag: NSObject, NSDraggingInfo {
     try await Task.sleep(for: .milliseconds(300))
 
     // The second project in the sidebar.
-    #expect(try await drop([file as NSURL], at: CGPoint(x: 100, y: 274), in: window))
+    #expect(try await drop([file as NSURL], at: CGPoint(x: 100, y: 449), in: window))
     #expect(model.projects.files[second.id]?.map(\.lastPathComponent) == ["Datei.txt"])
     #expect(model.projects.files[first.id]?.isEmpty == true)
 
@@ -100,8 +100,8 @@ private final class Drag: NSObject, NSDraggingInfo {
         #expect(model.projects.project(of: model.entries[0].id)?.id == first.id)
     }
 
-    // "New Project" makes one for what is dropped there.
-    #expect(try await drop([file as NSURL], at: CGPoint(x: 100, y: 306), in: window))
+    // The line "Projects" makes a new one for what is dropped there.
+    #expect(try await drop([file as NSURL], at: CGPoint(x: 100, y: 383), in: window))
     #expect(model.projects.all.map(\.name) == ["A", "B", "New Project"])
     #expect(model.page == .project(model.projects.all[2].id))
 }

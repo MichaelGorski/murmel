@@ -19,11 +19,13 @@ struct CopyButton: View {
     var title = "Copy"
     var showsTitle = false
     let text: () -> RichText
+    /// For content that `RichText` cannot hold, such as pictures.
+    var copy: (() -> Void)?
     @State private var isDone = false
 
     var body: some View {
         Button {
-            text().copy()
+            if let copy { copy() } else { text().copy() }
             isDone = true
         } label: {
             Label(isDone ? "Copied" : title, systemImage: isDone ? "checkmark" : "square.on.square")
@@ -52,25 +54,42 @@ private struct CopyLabelStyle: LabelStyle {
 }
 
 extension View {
-    /// Shows a copy button at the end of this paragraph while the pointer is over it, and "Copy" in its menu.
-    func copyable(_ title: String = "Copy", _ text: @escaping () -> RichText) -> some View { modifier(Copyable(title: title, text: text)) }
+    /// Shows a copy button at the end of this paragraph while the pointer is over it, and "Copy" in its menu. With `edit`
+    /// and `remove`, the user can also change it there.
+    func copyable(_ title: String = "Copy", edit: (() -> Void)? = nil, remove: (() -> Void)? = nil, _ text: @escaping () -> RichText) -> some View {
+        modifier(Copyable(title: title, edit: edit, remove: remove, text: text))
+    }
 }
 
 private struct Copyable: ViewModifier {
     let title: String
+    let edit: (() -> Void)?
+    let remove: (() -> Void)?
     let text: () -> RichText
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            content
-            CopyButton(title: title, text: text)
-                .buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
-                .opacity(isHovered ? 1 : 0)
-        }
-        .contentShape(.rect)
-        .onHover { isHovered = $0 }
-        .contextMenu { Button(title) { text().copy() } }
-        .accessibilityAction(named: title) { text().copy() }
+        content
+            .overlay(alignment: .topTrailing) {
+                // Over the text and not beside it, so that a narrow column keeps its width.
+                if isHovered {
+                    HStack(spacing: 0) {
+                        if let edit { Button("Correct", systemImage: "pencil", action: edit).help("Correct") }
+                        CopyButton(title: title, text: text)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.quiet).font(.system(size: 11.5))
+                    .background(Theme.card, in: .rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line) }
+                    .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                    .offset(x: 4, y: -5)
+                }
+            }
+            .contentShape(.rect)
+            .onHover { isHovered = $0 }
+            .contextMenu {
+                Button(title, systemImage: "square.on.square") { text().copy() }
+                if let edit { Button("Correct…", systemImage: "pencil", action: edit) }
+                if let remove { Button("Remove", systemImage: "trash", role: .destructive, action: remove) }
+            }
+            .accessibilityAction(named: title) { text().copy() }
     }
 }

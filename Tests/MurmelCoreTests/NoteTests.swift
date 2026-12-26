@@ -27,6 +27,14 @@ private func text(_ text: String) -> NSAttributedString { NSAttributedString(str
     #expect(found.created == Date(timeIntervalSince1970: 1_800_000_000))
 }
 
+@Test func thePreviewReadsLikeASentence() throws {
+    let library = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let store = NoteStore(library: library), note = try store.create()
+    try store.save(NSAttributedString(string: "Start\nBis Februar:\n•\tVideo\n☐\tFotos\n☑\tTexte\nDanke"), to: note)
+    #expect(store.all().first?.preview == "Bis Februar: · Video · Fotos · Texte Danke")
+}
+
 @Test func twoNotesInOneSecondAreTwoNotes() throws {
     let library = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: library) }

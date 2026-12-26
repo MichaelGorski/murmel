@@ -5,17 +5,20 @@ import SwiftUI
 /// Watches for calls and offers to take notes. It never starts a recording by itself.
 @MainActor final class CallWatcher {
     private let meetings: MeetingController
+    private let calendar: MeetingCalendar
     private let openWindow: () -> Void
     private var detector = CallDetector()
     private let panel = PromptPanel()
     /// Its own panel, because a warning must not replace the question whether to finish.
     private let warnings = PromptPanel(below: 130)
     private var toldAboutSilence: Meeting?
+    private var refreshed = Date.distantPast
     /// Nobody speaking for this long at the beginning of a call may also mean that macOS delivers no sound.
     private static let silence: TimeInterval = 60
 
-    init(meetings: MeetingController, openWindow: @escaping () -> Void) {
+    init(meetings: MeetingController, calendar: MeetingCalendar, openWindow: @escaping () -> Void) {
         self.meetings = meetings
+        self.calendar = calendar
         self.openWindow = openWindow
         meetings.onLoss = { [warnings] text in
             warnings.show(
@@ -35,6 +38,7 @@ import SwiftUI
             case nil: break
             }
             warnAboutSilence()
+            remind()
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -47,7 +51,7 @@ import SwiftUI
             if recording.app == nil, Date.now.timeIntervalSince(recording.start) < 300 { meetings.recording?.app = app }
             return
         }
-        guard Preferences.offersNotes else { return }
+        guard Preferences.shared.offersNotes else { return }
         panel.show(
             Prompt(
                 title: "\(AppNames.name(app)) is in a call", detail: "Ask the others before you record.", action: "Take Notes",
@@ -61,9 +65,31 @@ import SwiftUI
         }
     }
 
+    private func remind() {
+        if Date.now.timeIntervalSince(refreshed) >= 60 {
+            refreshed = .now
+            Task { await calendar.refresh() }
+        }
+        guard Preferences.shared.remindsOfMeetings, let event = calendar.due(), meetings.recording == nil, meetings.callApp == nil else { return }
+        let people = event.attendees.isEmpty ? "" : " · " + event.attendees.prefix(3).formatted()
+        // After joining, the call itself makes Murmel offer the notes.
+        panel.show(
+            Prompt(
+                title: event.title.isEmpty ? "Your meeting starts" : event.title, detail: "Starts at \(event.start.formatted(date: .omitted, time: .shortened))\(people)",
+                action: event.link == nil ? "Take Notes" : "Join", second: nil, dismiss: "Not Now"),
+            for: .seconds(120)
+        ) { [meetings, openWindow] in
+            if let link = event.link { return _ = NSWorkspace.shared.open(link) }
+            Task {
+                await meetings.start()
+                openWindow()
+            }
+        }
+    }
+
     private func warnAboutSilence() {
         guard let recording = meetings.recording, recording.app != nil, !recording.hearsOthers, toldAboutSilence != recording.meeting,
-            Date.now.timeIntervalSince(recording.start) > Self.silence
+            !recording.isPaused, recording.seconds() > Self.silence
         else { return }
         toldAboutSilence = recording.meeting
         warnings.show(

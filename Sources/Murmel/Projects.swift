@@ -12,7 +12,9 @@ import os
     private(set) var files: [Project.ID: [URL]] = [:]
     /// Shown once as an alert.
     var problem: String?
-    private var owners: [EntryID: Project.ID] = [:]
+    private var owners: [EntryID: Project.ID] = [:] { didSet { if owners != oldValue { revision += 1 } } }
+    /// Counts the changes of what belongs where.
+    private(set) var revision = 0
     @ObservationIgnored private var reported: Set<String> = []
     @ObservationIgnored private let store: ProjectStore
 
@@ -92,16 +94,17 @@ import os
 }
 
 extension Project.Color {
+    /// Told apart with every kind of colour vision, in light and dark, because a chart uses them side by side.
     var color: Color {
         switch self {
-        case .blue: .blue
-        case .teal: .teal
-        case .green: .green
-        case .yellow: .yellow
-        case .orange: .orange
-        case .red: .red
-        case .pink: .pink
-        case .purple: .purple
+        case .blue: Theme.color(0x257DE0, 0x338CED)
+        case .teal: Theme.color(0x00B894, 0x00A888)
+        case .green: Theme.color(0x008A17, 0x0AAC23)
+        case .yellow: Theme.color(0xF2A600, 0xD28E05)
+        case .orange: Theme.color(0xF47230, 0xE76624)
+        case .red: Theme.color(0xEC4647, 0xEB6263)
+        case .pink: Theme.color(0xEE7FAC, 0xE24D8B)
+        case .purple: Theme.color(0x6A4CE2, 0x9887EF)
         }
     }
 }

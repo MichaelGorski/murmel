@@ -56,7 +56,16 @@ public struct NoteStore: Sendable {
             ?? (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
         return Note(
             file: URL(filePath: file.path), created: created, title: String((lines.first ?? "").prefix(120)),
-            preview: String(lines.dropFirst().joined(separator: " ").prefix(400)), text: text, isPinned: pinned.contains(id))
+            preview: String(Self.preview(lines.dropFirst()).prefix(400)), text: text, isPinned: pinned.contains(id))
+    }
+
+    /// Without the signs of lists, which mean nothing in one line. Their points are set apart instead.
+    private static func preview(_ lines: some Sequence<String>) -> String {
+        lines.reduce("") { result, line in
+            let isPoint = line.first.map { "•☐☑".contains($0) } ?? false
+            let text = isPoint ? line.dropFirst().trimmingCharacters(in: .whitespaces) : line
+            return result.isEmpty || text.isEmpty ? result + text : result + (isPoint ? " · " : " ") + text
+        }
     }
 
     @discardableResult public func create(now: Date = .now) throws -> Note {

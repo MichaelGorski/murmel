@@ -7,6 +7,12 @@ public struct Composer: Sendable {
         public var pressesReturn = false
         /// How many words are different from what was heard.
         public var edits = 0
+
+        public init(passage: Passage, pressesReturn: Bool = false, edits: Int = 0) {
+            self.passage = passage
+            self.pressesReturn = pressesReturn
+            self.edits = edits
+        }
     }
 
     public var words: [WordEntry]
