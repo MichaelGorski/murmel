@@ -1,5 +1,6 @@
 import AppKit
-import MurmelCore
+@testable import MurmelCore
+import SwiftUI
 import Testing
 @testable import Murmel
 
@@ -131,7 +132,51 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     }
 }
 
+/// Without the list, nobody knows which recordings are the only copy.
+@MainActor @Test func anUnreadableListDeletesNoRecording() async throws {
+    try await inLibrary { library in
+        let first = History(library: library)
+        first.add(Dictation(date: day(-5), app: nil, raw: "", text: "", state: .failed))
+        await first.keep(sound, for: day(-5))
+        let list = library.appending(path: "dictations.jsonl"), good = try Data(contentsOf: list)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: list.path)
+        let later = History(library: library)
+        await later.load()
+        #expect(later.problem != nil)
+        later.clean(keeping: 0, now: day(0))
+        #expect(later.sounds == [day(-5)] && FileManager.default.fileExists(atPath: later.file(day(-5)).path))
+        // Readable again: the failed one has its two weeks.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: list.path)
+        #expect(try Data(contentsOf: list) == good)
+        await later.load()
+        later.clean(keeping: 0, now: day(0))
+        #expect(later.sounds == [day(-5)])
+        later.clean(keeping: 0, now: day(10))
+        #expect(later.sounds.isEmpty)
+    }
+}
+
 // MARK: Language
+
+/// The file was unreadable at the start and is back now, with everything in it.
+@MainActor @Test func aListThatComesBackIsNotReplaced() async throws {
+    try await inLibrary { library in
+        let snippets = library.appending(path: "snippets.json"), questions = library.appending(path: "questions.json")
+        try SnippetStore(folder: library).save([Snippet(trigger: "Grußformel", text: "Viele Grüße")])
+        let before = Asker(library: library) { _, _, _ in Ask.Answer(points: []) }
+        before.ask("Alt?", in: .everything, entries: [])
+        await until { before.question == nil }
+        for file in [snippets, questions] { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path) }
+        let language = Language(library: library), asker = Asker(library: library) { _, _, _ in Ask.Answer(points: []) }
+        #expect(language.snippets.isEmpty && language.problem != nil && asker.exchanges.isEmpty && asker.problem != nil)
+        for file in [snippets, questions] { try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        language.save(Snippet(trigger: "Adresse", text: "Hauptstraße 1"))
+        #expect(try SnippetStore(folder: library).all().map(\.trigger) == ["Grußformel", "Adresse"])
+        asker.ask("Neu?", in: .everything, entries: [])
+        await until { asker.question == nil }
+        #expect(asker.exchanges.map(\.question) == ["Alt?", "Neu?"])
+    }
+}
 
 /// Learned words are added without a click, so this must never cost the user the whole list.
 @MainActor @Test func aDamagedListStaysAsItIs() async throws {
@@ -246,12 +291,29 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
 
 // MARK: Notes
 
+@MainActor private func editors(in view: some View) -> (count: Int, window: NSWindow) {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: .borderless, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: view)
+    window.contentView?.layoutSubtreeIfNeeded()
+    return (noteEditors(in: window.contentView!), window)
+}
+@MainActor private func noteEditors(in view: NSView) -> Int { (view is NoteTextView ? 1 : 0) + view.subviews.map(noteEditors).reduce(0, +) }
+
 @MainActor @Test func aNoteIsWrittenInOnePlaceOnly() async throws {
     try await inLibrary { library in
         let model = AppModel(library: library, preferences: testPreferences())
         model.newNote(with: "Einkauf")
         let note = try #require(model.notes.all.first)
         #expect(model.notes.inWindows == [note.id] && model.noteRequest == note.id)
+
+        #expect(editors(in: NotesPage(model: model)).count == 0)
+        let own = editors(in: NoteWindow(model: model, id: note.id))
+        #expect(own.count == 1)
+        // The window closes, and the page has the note back.
+        own.window.contentView = nil
+        await until { model.notes.inWindows.isEmpty }
+        #expect(editors(in: NotesPage(model: model)).count == 1)
     }
 }
 

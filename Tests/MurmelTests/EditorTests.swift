@@ -176,7 +176,7 @@ import Testing
         #expect(notes.problem != nil)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
         editor.save()
-        #expect(notes[note.id]?.text.contains("Neu") == true)
+        #expect(notes[note.id]?.text.contains("Neu") == true && notes.problem == nil)
     }
 }
 

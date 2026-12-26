@@ -77,3 +77,11 @@ Gemma writes well but leaves out whole subjects; asked expressly for completenes
 The numbers hide a difference that reading the answers shows: the 4B model turned "ob du das Angebot schon hast" into "wolltest du das Angebot schon haben". The 9B model is on the disk for the summaries anyway, so Murmel uses it. After naming the language and the form of address in the request, it passes 20/20, median 1.3 s.
 
 `murmel-bench ask <model> Tests/Fixtures`: 12 questions to the two test meetings, two dictations and a note, some in the other language than the source, two without an answer in the library. 12/12, 2 to 6 s each. The time in a question ("gestern", "last week", "im November") is read by plain code, because the model took the wrong days in 3 of 12 cases.
+
+## The whole app
+
+Murmel 2.0 (release build, M3 Max, 26 December 2026): ready 0.8 s after the start once macOS knows the models, 308 MB memory footprint at rest, 0.3 to 0.9 % of one core at rest. A dictated sentence of 6 s is text after 0.4 s.
+
+A library with 10,000 dictations, measured in the slower debug build by the test `tenThousandDictationsStayFast`: grouping by day 0.02 s, search 0.03 s, first layout of Home 0.33 s.
+
+Spoken signs were checked with synthetic voices through the recogniser and the rules. After a pause of 0.3 s, the recogniser puts a sign in front of "press enter" on its own; without a pause it often does not, and then Murmel writes the words instead of sending the message.

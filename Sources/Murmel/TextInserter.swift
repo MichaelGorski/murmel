@@ -62,17 +62,20 @@ import MurmelCore
         for _ in 0..<20 {
             try? await Task.sleep(for: .milliseconds(25))
             guard NSPasteboard.general.changeCount != before else { continue }
-            let text = NSPasteboard.general.string(forType: .string)
+            let text = NSPasteboard.general.string(forType: .string), marks = NSPasteboard.general.data(forType: .init("org.chromium.web-custom-data"))
             if let previous { restore(previous) }
-            return text.flatMap { isSelection($0, in: app) ? $0 : nil }
+            return text.flatMap { isSelection($0, in: app, marks: marks) ? $0 : nil }
         }
         // Nothing was copied, so the dictation before is still in the place of what the user had copied.
         if isWaiting, let previous { restore(previous) }
         return nil
     }
 
-    /// Code editors copy the whole line when nothing is selected.
-    static func isSelection(_ text: String, in app: String?) -> Bool {
+    /// Code editors copy the whole line when nothing is selected. VS Code and its relatives also say so in `marks`.
+    static func isSelection(_ text: String, in app: String?, marks: Data? = nil) -> Bool {
+        func says(_ value: String) -> Bool { marks?.firstRange(of: Data("\"isFromEmptySelection\":\(value)".utf16.flatMap { [UInt8($0 & 0xff), UInt8($0 >> 8)] })) != nil }
+        if says("true") { return false }
+        if says("false") { return true }
         if AppGroup.of(app) == .code, text.hasSuffix("\n"), text.count(where: \.isNewline) == 1 { return false }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

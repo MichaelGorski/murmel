@@ -51,6 +51,8 @@ import MurmelCore
                 let excerpts = await Task.detached { chosen.flatMap(\.excerpts) }.value
                 let answer = try await answer(question, excerpts, earlier)
                 try Task.checkCancellation()
+                // What the file has now, which can be more than at the start: it may have been unreadable then.
+                exchanges = try store.all()
                 // The file knows whole seconds only, and every exchange needs its own.
                 let date = max(.now, (exchanges.last?.date ?? .distantPast) + 1)
                 let new = Ask.Exchange(date: date, question: question, place: place.name, answer: answer)
@@ -64,7 +66,9 @@ import MurmelCore
     func cancel() { task?.cancel() }
 
     func remove(_ exchange: Ask.Exchange) {
-        exchanges.removeAll { $0.id == exchange.id }
-        do { try store.save(exchanges) } catch { problem = error.localizedDescription }
+        do {
+            exchanges = try store.all().filter { $0.id != exchange.id }
+            try store.save(exchanges)
+        } catch { problem = error.localizedDescription }
     }
 }

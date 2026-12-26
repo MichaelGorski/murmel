@@ -24,7 +24,7 @@ import os
         for case .transform(let id) in shortcuts.all.keys where transform(id) == nil { try? shortcuts.set(nil, for: .transform(id)) }
     }
 
-    /// Also after a visit to another app, because the files can be edited anywhere.
+    /// Also after a visit to another app and before every change, because the files can be edited anywhere.
     func load() {
         read { words = try WordList(folder: library).entries() }
         read { style = try .load(from: library) }
@@ -52,15 +52,20 @@ import os
     // MARK: Snippets
 
     func save(_ snippet: Snippet) {
+        load()
         var all = snippets
         if let index = all.firstIndex(where: { $0.id == snippet.id }) { all[index] = snippet } else { all.append(snippet) }
         save(all)
     }
     func add(_ new: [Snippet]) {
+        load()
         let known = Set(snippets.map { $0.trigger.lowercased() })
         save(snippets + new.filter { !known.contains($0.trigger.lowercased()) })
     }
-    func remove(_ removed: [Snippet]) { save(snippets.filter { snippet in !removed.contains { $0.id == snippet.id } }) }
+    func remove(_ removed: [Snippet]) {
+        load()
+        save(snippets.filter { snippet in !removed.contains { $0.id == snippet.id } })
+    }
     private func save(_ all: [Snippet]) {
         perform {
             try SnippetStore(folder: library).save(all)
@@ -71,6 +76,7 @@ import os
     // MARK: Style
 
     func change(_ change: (inout StyleSettings) -> Void) {
+        load()
         var new = style
         change(&new)
         guard new != style else { return }
@@ -85,16 +91,19 @@ import os
     func transform(_ id: UUID?) -> Transform? { transforms.first { $0.id == id } }
 
     func save(_ transform: Transform) {
+        load()
         var all = transforms
         if let index = all.firstIndex(where: { $0.id == transform.id }) { all[index] = transform } else { all.append(transform) }
         save(all)
     }
     func remove(_ transform: Transform) {
+        load()
         save(transforms.filter { $0.id != transform.id })
         try? set(nil, for: .transform(transform.id))
     }
     /// Brings back the built-in ones as they were. Own ones stay.
     func resetTransforms() {
+        load()
         let builtIn = Set(Transform.builtIn.map(\.id))
         save(Transform.builtIn + transforms.filter { !builtIn.contains($0.id) })
     }
@@ -110,6 +119,7 @@ import os
     // MARK: Shortcuts
 
     func set(_ combo: KeyCombo?, for action: ShortcutAction) throws(Shortcuts.Problem) {
+        load()
         var new = shortcuts
         try new.set(combo, for: action)
         shortcuts = new

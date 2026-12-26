@@ -8,6 +8,8 @@ import os
     /// Notes that have a window of their own. Only one place at a time writes a note.
     var inWindows: Set<Note.ID> = []
     var problem: String?
+    /// The part of `problem` that is over as soon as saving works again.
+    @ObservationIgnored private var saveProblem: String?
     @ObservationIgnored let store: NoteStore
 
     init(library: URL = Folders.library) {
@@ -34,7 +36,13 @@ import os
         defer { load() }
         // Somebody may have thrown it away while the last words were being saved.
         guard FileManager.default.fileExists(atPath: note.file.path) else { return true }
-        return perform { try store.save(content, to: note, keepsOld: keepsOld) }
+        guard perform({ try store.save(content, to: note, keepsOld: keepsOld) }) else {
+            saveProblem = problem
+            return false
+        }
+        if problem == saveProblem { problem = nil }
+        saveProblem = nil
+        return true
     }
 
     func pin(_ note: Note) { perform { try store.pin(note, !note.isPinned) }; load() }

@@ -119,6 +119,9 @@ private let rightOption = CGKeyCode(kVK_RightOption), space = CGKeyCode(kVK_Spac
     #expect(!TextInserter.isSelection("let a = 1\n", in: code) && TextInserter.isSelection("let a = 1", in: code))
     #expect(TextInserter.isSelection("let a = 1\nlet b = 2\n", in: code) && TextInserter.isSelection("Ein Satz.\n", in: "com.apple.mail"))
     #expect(!TextInserter.isSelection(" \n", in: nil))
+    // VS Code says itself whether something was selected. A line chosen with three clicks ends the same way.
+    func marks(_ isEmpty: Bool) -> Data { Data("vscode-editor-data{\"version\":1,\"isFromEmptySelection\":\(isEmpty)}".data(using: .utf16LittleEndian)!) }
+    #expect(TextInserter.isSelection("let a = 1\n", in: code, marks: marks(false)) && !TextInserter.isSelection("let a = 1\n", in: code, marks: marks(true)))
 }
 
 @MainActor @Test func typingAndClickingMoveTheCursorButTheBarDoesNot() {

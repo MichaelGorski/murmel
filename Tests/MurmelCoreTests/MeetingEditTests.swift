@@ -116,7 +116,7 @@ private func sample(in library: URL) throws -> Meeting {
     try SoundFile.write([WaveFile.pcm(tone(3)), WaveFile.pcm(tone(3))], to: file)
     let meeting = try await Meeting.importSound(file, in: library.appending(path: "Meetings"))
     #expect(meeting.info?.title == "Kundengespräch Meier")
-    #expect(meeting.info?.source == "Kundengespräch Meier.m4a" && meeting.info?.failure == nil)
+    #expect(meeting.info?.source == "Kundengespräch Meier.m4a" && meeting.info?.failure == nil && meeting.info?.warning == nil)
     #expect(abs((meeting.info?.seconds ?? 0) - 3) < 0.2)
     #expect(meeting.needsTranscript)
     let samples = WaveFile.samples(pcm: try Data(contentsOf: meeting.recording(.others)))

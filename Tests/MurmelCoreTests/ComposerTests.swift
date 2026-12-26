@@ -92,6 +92,9 @@ func tonesChangeOnlyTheSigns(tone: Tone, text: String, expected: String) {
     ("We launched our new line of products", ["We launched our new line of products"], []),
     ("Add a brand new line here", ["Add a brand new line here"], []),
     ("Das ist unsere neue Zeile hier", ["Das ist unsere neue Zeile hier"], []),
+    ("Da steht eine ganz neue Zeile drin", ["Da steht eine ganz neue Zeile drin"], []),
+    ("So machen wir das neue Zeile Bis morgen", ["So machen wir das", "Bis morgen"], ["\n"]),
+    ("Die Liste ist jetzt komplett neue Zeile Viele Grüße", ["Die Liste ist jetzt komplett", "Viele Grüße"], ["\n"]),
 ])
 func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
     let spoken = Spoken(raw)
@@ -112,6 +115,7 @@ func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
 @Test(arguments: [
     "Du musst nur noch Enter drücken.", "Wir müssen danach nur Enter drücken.", "Nach der Eingabe Enter drücken.", "Type your name and just press enter.",
     "Wenn du fertig bist, drück Enter.", "Gib den Namen ein und, sobald du fertig bist, drück Enter.", "To continue, press enter.", "Um zu speichern, drücke Enter",
+    "Du musst nur noch speichern, Enter drücken.", "You just save it, press enter.",
 ])
 func talkingAboutTheKeyDoesNotPressIt(raw: String) {
     #expect(!Spoken(raw).pressesReturn && Spoken(raw).parts == [raw])
@@ -159,6 +163,21 @@ func talkingAboutTheKeyDoesNotPressIt(raw: String) {
     ("Passt das Fragezeichen?", "Passt das?"),
     ("Can you do that question mark?", "Can you do that?"),
     ("Das Fragezeichen fehlt.", "Das Fragezeichen fehlt."),
+    ("Kennst du die Fragezeichen?", "Kennst du die?"),
+    ("Ich höre die drei Fragezeichen gern.", "Ich höre die drei Fragezeichen gern."),
+    ("Kommst du um drei Fragezeichen", "Kommst du um drei?"),
+    ("Das verstehe ich nicht ganz Punkt", "Das verstehe ich nicht ganz."),
+    ("Die Liste ist jetzt komplett Punkt", "Die Liste ist jetzt komplett."),
+    ("Das stimmt nicht ganz Komma aber fast", "Das stimmt nicht ganz, aber fast"),
+    ("Geht das auch schneller Fragezeichen", "Geht das auch schneller?"),
+    ("Wird das teuer Fragezeichen", "Wird das teuer?"),
+    ("Mach das leiser Ausrufezeichen", "Mach das leiser!"),
+    ("Gibt es den auch größer Fragezeichen", "Gibt es den auch größer?"),
+    ("Ich will den sehen Punkt", "Ich will den sehen."),
+    ("Ich kann den verstehen Punkt", "Ich kann den verstehen."),
+    ("Nimm den offenen Punkt noch auf.", "Nimm den offenen Punkt noch auf."),
+    ("Da fehlt ein großes Fragezeichen.", "Da fehlt ein großes Fragezeichen."),
+    ("Nimm den letzten guten Punkt raus.", "Nimm den letzten guten Punkt raus."),
 ])
 func signsAreSpoken(raw: String, expected: String) {
     #expect(Spoken.signs(in: raw) == expected)

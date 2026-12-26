@@ -15,6 +15,8 @@ import os
     private(set) var retrying: Set<Date> = []
     var problem: String?
 
+    /// False while the list cannot be read. Nobody knows then which recordings have no text yet.
+    @ObservationIgnored private var isComplete = true
     @ObservationIgnored private var lastDate = Date.distantPast
     @ObservationIgnored private let log: DictationLog
     @ObservationIgnored private let files: DictationSounds
@@ -33,11 +35,13 @@ import os
     func load() async {
         let (log, files) = (log, files)
         sounds = await Task.detached { files.all() }.value
+        isComplete = false
         do {
             let found = try await Task.detached { try log.all() }.value, known = Set(found.map(\.date))
             // Murmel ended before the text was written. The sound can still become one.
             let lost = sounds.subtracting(known).map { Dictation(date: $0, app: nil, raw: "", text: "", state: .failed) }
             dictations = (found + lost).sorted { $0.date > $1.date }
+            isComplete = true
         } catch { report(error) }
     }
 
@@ -77,6 +81,7 @@ import os
 
     /// Ordinary sounds stay as long as the user wants, the ones without a text always for two weeks: they are the only copy.
     func old(keeping days: Int, now: Date = .now) -> [Date] {
+        guard isComplete else { return [] }
         let unwritten = Set(dictations.filter { $0.state != nil }.map(\.date))
         return sounds.filter { now.timeIntervalSince($0) > Double(unwritten.contains($0) ? 14 : days) * 86_400 }
     }

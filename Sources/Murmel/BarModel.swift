@@ -66,6 +66,17 @@ import SwiftUI
         }
     }
 
+    /// Says something in the middle of a recording. After that, its sign and its buttons are back.
+    func interrupt(_ text: String, for time: Duration = .seconds(3)) {
+        let recording = content
+        pending?.cancel()
+        set(.message(text))
+        pending = Task {
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { set(recording) }
+        }
+    }
+
     func rest() {
         guard !isRecording else { return }
         pending?.cancel()

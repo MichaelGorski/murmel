@@ -66,7 +66,9 @@ extension Meeting {
         var info = MeetingInfo(title: file.deletingPathExtension().lastPathComponent, start: created)
         info.source = name
         // Stays there if Murmel quits in the middle. Half a recording must not look like a whole one.
-        info.failure = "The import was interrupted, and only a part of the recording is here. Move this meeting to the Trash and import “\(name)” again."
+        info.failure = "The import was interrupted."
+        // Stays there even after the part was written down.
+        info.warning = "Only a part of the recording is here. To get all of it, move this meeting to the Trash and import “\(name)” again."
         let meeting = try create(info, in: library)
         do {
             try Data().write(to: meeting.recording(.others))
@@ -81,6 +83,7 @@ extension Meeting {
             try handle.close()
             guard bytes > 0 else { throw ImportFailure.noSound(name) }
             info.failure = nil
+            info.warning = nil
             info.end = created.addingTimeInterval(Double(bytes / 2) / Double(SpeechEngine.sampleRate))
             try meeting.save(info)
             return meeting

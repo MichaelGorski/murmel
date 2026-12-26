@@ -21,12 +21,26 @@ public struct Spoken: Sendable, Equatable {
     /// These belong to a noun of another gender, so they stand for something themselves: "So machen wir das Punkt."
     private enum Gender {
         case masculine, feminine, neuter
+        /// "Fragezeichen" can also be several.
+        case neuterOrMany
 
         var foreign: Set<String> {
             switch self {
             case .masculine: ["das", "die", "diese", "dieses", "eine", "keine", "jede", "jedes", "meine", "deine", "unsere", "eure"]
             case .feminine: ["das", "der", "den", "dem", "dieser", "dieses", "diesen", "diesem", "ein", "einen", "einem", "kein", "keinen", "mein", "meinen", "dein", "deinen"]
             case .neuter: ["der", "den", "die", "diese", "dieser", "diesen", "eine", "einen", "keine", "keinen", "jede", "jeder", "jeden", "meine", "meinen", "deine", "deinen"]
+            case .neuterOrMany: ["der", "den", "eine", "einen", "einer", "jede", "jeder", "jeden"]
+            }
+        }
+
+        /// How an adjective ends between this article and the noun: "ein guter", "der gute", "den guten". "Schneller" and
+        /// "teuer" after "das" are none.
+        func ending(after article: String?) -> String {
+            let isOpen = article == nil || ["ein", "kein", "mein", "dein", "sein", "unser", "euer"].contains(article)
+            return switch self {
+            case .feminine: "e"
+            case .masculine: isOpen ? "er" : ["der", "dieser", "jeder"].contains(article) ? "e" : "en"
+            case .neuter, .neuterOrMany: isOpen ? "es" : ["das", "dieses", "jedes"].contains(article) ? "e" : "en"
             }
         }
     }
@@ -34,6 +48,7 @@ public struct Spoken: Sendable, Equatable {
         "punkt": .masculine, "doppelpunkt": .masculine, "strichpunkt": .masculine, "gedankenstrich": .masculine, "bindestrich": .masculine,
         "neuer absatz": .masculine, "neuen absatz": .masculine, "zeilenumbruch": .masculine, "stichpunkt": .masculine, "aufzählungspunkt": .masculine,
         "spiegelstrich": .masculine, "neue zeile": .feminine, "nächste zeile": .feminine, "komma": .neuter, "semikolon": .neuter,
+        "klammer auf": .feminine, "klammer zu": .feminine, "fragezeichen": .neuterOrMany, "ausrufezeichen": .neuterOrMany,
     ]
     private static let digits: Set = [
         "null", "eins", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "nummer",
@@ -43,6 +58,8 @@ public struct Spoken: Sendable, Equatable {
     private static let conditions: Set = [
         "wenn", "sobald", "falls", "nachdem", "bevor", "um", "zum", "dann", "danach", "if", "when", "once", "after", "before", "to", "then", "as", "next",
     ]
+    /// "Du musst nur noch speichern, Enter drücken."
+    private static let duties: Set = ["muss", "musst", "müsst", "müssen", "sollst", "sollt", "solltest", "kannst", "könnt", "man", "must", "should", "need", "have", "just"]
     private static func isNumber(_ word: String) -> Bool { digits.contains(word.lowercased()) || word.contains(where: \.isNumber) }
 
     public init(_ raw: String) {
@@ -52,7 +69,8 @@ public struct Spoken: Sendable, Equatable {
             // "Wenn du fertig bist, drück Enter" is about the key.
             let before = String(match.1), sentence = WordErrors.words(before.dropLast().split(whereSeparator: { ".!?…".contains($0) }).last.map(String.init) ?? "")
             let isApart = before.last.map { ".!?…".contains($0) } == true
-                || (before.last.map { ",;:".contains($0) } == true && !Self.conditions.contains(sentence.first ?? "") && !sentence.contains { ["wenn", "sobald", "when", "once"].contains($0) })
+                || (before.last.map { ",;:".contains($0) } == true && !Self.conditions.contains(sentence.first ?? "")
+                    && !sentence.contains { ["wenn", "sobald", "when", "once"].contains($0) || Self.duties.contains($0) })
             if isApart {
                 pressesReturn = true
                 rest = before.last.map { ",;:".contains($0) } == true ? String(before.dropLast()) : before
@@ -90,24 +108,33 @@ public struct Spoken: Sendable, Equatable {
         let clause = before.split(omittingEmptySubsequences: false, whereSeparator: { ".,;:!?".contains($0) }).last.map(String.init) ?? ""
         let words = clause.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let last = words.last else { return false }
-        if isArticle(last) || ["brand", "ganz", "völlig", "komplett", "whole"].contains(last) { return true }
+        if isArticle(last) { return true }
         // "Is that right question mark": further away, "that" is no article.
         let place = words.lastIndex { isArticle($0) && !["that", "this"].contains($0.lowercased()) }.flatMap { words.count - $0 <= 3 ? $0 : nil }
         // "Guter Punkt." has no article.
         guard place != nil || (isGerman && isAlsoAWord && words.count <= 2 && last.hasSuffix("er")) else { return false }
         let between = place.map { words[($0 + 1)...] } ?? words[...]
         guard place == nil || between.allSatisfy({ $0.first?.isLowercase == true }) else { return false }
+        // "Eine ganz neue Zeile", "a brand new line". "Die Liste ist komplett" has a verb in between.
+        if place != nil, between.count == 1, ["brand", "ganz", "völlig", "komplett", "whole"].contains(last) { return true }
         if isGerman {
+            // "Die drei Fragezeichen", but "Kommst du um drei Fragezeichen".
+            if place != nil, between.count == 1, isNumber(last), genders[name] == .neuterOrMany { return true }
             // Only a form such as "guter" describes the next word; "gut" and "gekauft" do not.
-            let ending = ["er", "es", "e"].contains(where: last.hasSuffix)
-                || (["en", "em"].contains(where: last.hasSuffix) && between.count == 1 && place.map { "nm".contains(words[$0].lowercased().last!) } == true)
-            guard ending, !adverbs.contains(last.lowercased()) else { return false }
+            let ending = (genders[name] ?? .masculine).ending(after: place.map { words[$0].lowercased() })
+            guard last.hasSuffix(ending), !adverbs.contains(last.lowercased()) else { return false }
+            // "Ich will den sehen Punkt": after "will", the word at the end is a verb.
+            if ending == "en", between.count > 1 || words.contains(where: { modals.contains($0.lowercased()) }) { return false }
         } else if isAlsoAWord, between.count == 1 {
             return true  // "our notice period"
         }
         return areDescriptions(between.count, atTheEndOf: words, isGerman: isGerman)
     }
 
+    private static let modals: Set = [
+        "will", "willst", "wollen", "wollt", "kann", "kannst", "können", "könnt", "könnte", "könnten", "muss", "musst", "müssen", "müsst", "soll", "sollst", "sollen",
+        "sollte", "sollten", "darf", "darfst", "dürfen", "möchte", "möchten", "lass", "lasst", "würde", "würden", "werde", "wird", "werden",
+    ]
     /// These only look like "guter".
     private static let adverbs: Set = [
         "heute", "immer", "wieder", "leider", "später", "weiter", "alles", "selber", "besser", "gerne", "lange", "bitte", "danke", "vorher", "nachher", "hinterher",
@@ -161,7 +188,7 @@ public struct Spoken: Sendable, Equatable {
             guard let last = before.split(whereSeparator: \.isWhitespace).last.map(String.init) else { continue }
             // "Passt das Fragezeichen?": the recogniser heard a question, so the sign was meant.
             let isQuestion = text.substring(with: match.range(at: 2)).contains("?") && ["fragezeichen", "question mark"].contains(name)
-                && ["das", "that", "this"].contains(last.lowercased())
+                && ["das", "die", "that", "this"].contains(last.lowercased())
             guard isQuestion || !isThing(name, after: before, isAlsoAWord: isAlsoAWord) else { continue }
             if name == "colon", next?.lowercased().hasPrefix("cancer") == true { continue }
             if isNumber(last), next.map(isNumber) == true { continue }  // "drei Komma fünf"

@@ -107,7 +107,7 @@ import os
                 current = (take, try listen(take))
                 bar.isPaused = false
                 lastSpeech = ProcessInfo.processInfo.systemUptime
-            } catch { bar.tell(error.localizedDescription) }
+            } catch { bar.interrupt(error.localizedDescription) }
         } else {
             stop()
             current = (take, {})

@@ -297,6 +297,29 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     #expect(desk.history.dictations[0].seconds == 2)
 }
 
+@MainActor @Test func goingOnWithoutAMicrophoneSaysWhy() async {
+    let desk = Desk()
+    desk.dictation.toggle()
+    desk.hear()
+    desk.dictation.togglePause()
+    desk.hasMicrophone = false
+    desk.dictation.togglePause()
+    #expect(desk.bar.content == .message("Broken") && desk.bar.isPaused && desk.dictation.isRecording)
+    // What was said so far is not lost.
+    desk.dictation.toggle()
+    await desk.done()
+    #expect(desk.inserted.count == 1)
+}
+
+@MainActor @Test func theBarOfARecordingComesBackAfterAMessage() async {
+    let bar = BarModel()
+    bar.show(.recording(isCommand: false))
+    bar.isRecording = true
+    bar.interrupt("Broken", for: .milliseconds(20))
+    #expect(bar.content == .message("Broken"))
+    await until { bar.content == .recording(isCommand: false) }
+}
+
 @MainActor @Test func aPausedDictationCanBeFinished() async {
     let desk = Desk()
     desk.dictation.toggle()
