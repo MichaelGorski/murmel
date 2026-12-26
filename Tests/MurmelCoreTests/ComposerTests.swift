@@ -1,0 +1,203 @@
+import Foundation
+import Testing
+@testable import MurmelCore
+
+// MARK: Snippets
+
+private let snippets = [
+    Snippet(trigger: "meine Mailadresse", text: "hallo@example.com"),
+    Snippet(trigger: "meine", text: "FALSCH"),
+    Snippet(trigger: "Grußformel", text: "Mit **besten** Grüßen\n[Web](https://example.com)"),
+]
+
+@Test(arguments: [
+    ("Meine Mailadresse.", "hallo@example.com"),  // alone, without the full stop
+    ("Schreib an meine Mailadresse, bitte.", "Schreib an hallo@example.com, bitte."),
+    ("Das sind keinemeine Sachen.", "Das sind keinemeine Sachen."),
+    ("Bis dann. Grußformel", "Bis dann. Mit besten Grüßen\nWeb (https://example.com)"),
+])
+func snippetsAreFilledIn(text: String, expected: String) {
+    #expect(Snippet.expand(text, with: snippets).plain == expected)
+}
+
+@Test func onlyFormattedSnippetsBringFormatting() {
+    #expect(Snippet.expand("Meine Mailadresse", with: snippets).html == nil)
+    let html = Snippet.expand("A < B. Grußformel", with: snippets).html
+    #expect(html == "<meta charset=\"utf-8\">A &lt; B. Mit <b>besten</b> Grüßen<br><a href=\"https://example.com\">Web</a>")
+    // Signs that mean nothing stay.
+    #expect(Passage(markup: "2 * 3 * 4 ** und [so]").html == nil)
+    #expect(Passage(markup: "2 * 3 * 4 ** und [so]").plain == "2 * 3 * 4 ** und [so]")
+    #expect(Passage(markup: "*schräg* und **fett**").plain == "schräg und fett")
+}
+
+@Test func snippetsAreStored() throws {
+    let folder = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = SnippetStore(folder: folder)
+    #expect(try store.all().isEmpty)
+    try store.save(snippets)
+    #expect(try store.all() == snippets)
+    try Data("kaputt".utf8).write(to: folder.appending(path: "snippets.json"))
+    #expect(throws: (any Error).self) { try store.all() }
+}
+
+// MARK: Tones
+
+@Test(arguments: [
+    (Tone.formal, "Hallo Anna, wie geht es dir? Ich komme um 9.", "Hallo Anna, wie geht es dir? Ich komme um 9."),
+    (.casual, "Hallo Anna, wie geht es dir? Ich komme um 9.", "Hallo Anna, wie geht es dir? Ich komme um 9"),
+    (.casual, "Warte mal...", "Warte mal..."),
+    (.casual, "Kommst du?", "Kommst du?"),
+    (.veryCasual, "Hallo Anna, ich schicke dir die PDF von GitHub.", "hallo anna, ich schicke dir die PDF von GitHub"),
+    (.excited, "Danke. Das hat super geklappt. Bis morgen.", "Danke! Das hat super geklappt. Bis morgen!"),
+    (.excited, "Kommst du?", "Kommst du?"),
+])
+func tonesChangeOnlyTheSigns(tone: Tone, text: String, expected: String) {
+    #expect(tone.apply(to: text) == expected)
+}
+
+@Test func aLongCasualTextKeepsItsLastStop() {
+    let text = String(repeating: "Das ist ein Satz. ", count: 11).trimmingCharacters(in: .whitespaces)
+    #expect(Tone.casual.apply(to: text) == text)
+}
+
+@Test func appsBelongToGroups() {
+    #expect(AppGroup.of("com.apple.MobileSMS") == .personal)
+    #expect(AppGroup.of("com.tinyspeck.slackmacgap") == .work)
+    #expect(AppGroup.of("com.apple.mail") == .email)
+    #expect(AppGroup.of("com.apple.Terminal") == .code)
+    #expect(AppGroup.of("com.apple.Notes") == .other)
+    #expect(AppGroup.of(nil) == .other)
+}
+
+// MARK: Spoken signs, lines and lists
+
+@Test(arguments: [
+    ("Hallo Anna neue Zeile wie geht es dir", ["Hallo Anna", "wie geht es dir"], ["\n"]),
+    ("Erster Teil. Neuer Absatz. Zweiter Teil.", ["Erster Teil.", "Zweiter Teil."], ["\n\n"]),
+    ("One, new line, two, new paragraph, three", ["One", "two", "three"], ["\n", "\n\n"]),
+    ("Füge eine neue Zeile ein", ["Füge eine neue Zeile ein"], []),  // about a line, not a command
+    ("Add a new line here", ["Add a new line here"], []),
+    ("neue Zeile", ["neue Zeile"], []),
+])
+func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
+    let spoken = Spoken(raw)
+    #expect(spoken.parts == parts)
+    #expect(spoken.breaks == breaks)
+}
+
+@Test func enterIsPressedOnlyAtTheEnd() {
+    #expect(Spoken("Bin gleich da. Press enter.").pressesReturn)
+    #expect(Spoken("Bin gleich da. Press enter.").parts == ["Bin gleich da."])
+    #expect(Spoken("Bin gleich da, Enter drücken").parts == ["Bin gleich da"])
+    #expect(!Spoken("Press enter to continue").pressesReturn)
+    #expect(!Spoken("Du musst Enter drücken").pressesReturn)
+    #expect(!Spoken("press enter").pressesReturn)
+}
+
+@Test(arguments: [
+    ("hello comma Sam", "hello, Sam"),
+    ("Hallo Komma Anna Ausrufezeichen", "Hallo, Anna!"),
+    ("Hallo, Komma, Anna.", "Hallo, Anna."),
+    ("Kommst du Fragezeichen Ich bin da Punkt", "Kommst du? Ich bin da."),
+    ("Das ist ein wichtiger Punkt.", "Das ist ein wichtiger Punkt."),
+    ("Der Punkt ist wichtig", "Der Punkt ist wichtig"),
+    ("Remove the comma", "Remove the comma"),
+    ("Punkt eins ist die Zeit", "Punkt eins ist die Zeit"),
+    ("Setz hier ein Fragezeichen", "Setz hier ein Fragezeichen"),
+    ("We need three things colon milk", "We need three things: milk"),
+    ("Der Kurs Klammer auf Teil zwei Klammer zu beginnt", "Der Kurs (Teil zwei) beginnt"),
+    ("Er kommt für eine lange period of time", "Er kommt für eine lange period of time"),
+])
+func signsAreSpoken(raw: String, expected: String) {
+    #expect(Spoken.signs(in: raw) == expected)
+}
+
+@Test(arguments: [
+    ("Wir brauchen drei Sachen: erstens Milch, zweitens Brot und drittens Butter.", "Wir brauchen drei Sachen:\n1. Milch\n2. Brot\n3. Butter"),
+    ("Erstens rufe ich Anna an. Zweitens schreibe ich die Rechnung.", "1. Rufe ich Anna an\n2. Schreibe ich die Rechnung"),
+    ("We need: first, milk, second, bread, and third, butter.", "We need:\n1. Milk\n2. Bread\n3. Butter"),
+    ("First we met Anna. The second time was better.", "First we met Anna. The second time was better."),
+    ("Zweitens ist das egal.", "Zweitens ist das egal."),
+    ("Einkauf: Stichpunkt Milch, Stichpunkt Brot.", "Einkauf:\n- Milch\n- Brot"),
+    ("Shopping: bullet point milk, bullet point bread", "Shopping:\n- Milk\n- Bread"),
+])
+func listsAreWrittenAsLists(text: String, expected: String) {
+    #expect(Spoken.lists(in: text) == expected)
+}
+
+// MARK: Everything together
+
+private func composed(_ raw: String, app: String? = nil, _ change: (inout Composer) -> Void = { _ in }) async -> Composer.Result {
+    var composer = Composer(words: [WordEntry(wrong: "Sorvia", word: "Zorvia")], snippets: snippets, style: StyleSettings())
+    change(&composer)
+    // Stands in for the model: a capital at the start and a full stop at the end.
+    return await composer.compose(raw, app: app, clean: { text, _ in
+        text.prefix(1).uppercased() + text.dropFirst() + (text.last.map { ".!?".contains($0) } ?? true ? "" : ".")
+    }, rewrite: { text, instructions in "[\(instructions.contains("REGEL") ? "Regel" : "Medium")] \(text)" })
+}
+
+@Test func aDictationGoesThroughEveryStep() async {
+    let result = await composed("hallo Anna neue Zeile ich schicke dir das Angebot von sorvia an meine Mailadresse press enter")
+    #expect(result.passage.plain == "Hallo Anna,\nich schicke dir das Angebot von Zorvia an hallo@example.com.")
+    #expect(result.pressesReturn)
+    #expect(result.edits > 0)
+}
+
+@Test func theToneDependsOnTheApp() async {
+    let casual: (inout Composer) -> Void = { $0.style.tones[.personal] = .veryCasual }
+    #expect(await composed("bis morgen Anna", app: "com.apple.MobileSMS", casual).passage.plain == "bis morgen anna")
+    #expect(await composed("bis morgen Anna", app: "com.apple.mail", casual).passage.plain == "Bis morgen Anna.")
+}
+
+@Test func ownAssignmentsOfAppsWin() async {
+    let result = await composed("bis morgen", app: "com.apple.mail") {
+        $0.style.tones[.personal] = .casual
+        $0.style.apps["com.apple.mail"] = .personal
+    }
+    #expect(result.passage.plain == "Bis morgen")
+}
+
+@Test func aTerminalNeverGetsALineBreak() async {
+    let result = await composed("git status neue Zeile git log", app: "com.apple.Terminal")
+    #expect(!result.passage.plain.contains("\n"))
+}
+
+@Test func withoutCleanupTheWordsStayAsSpoken() async {
+    let result = await composed("ähm von sorvia Komma ja") { $0.style.cleanup = .none }
+    #expect(result.passage.plain == "ähm von Zorvia, ja")
+}
+
+@Test func formattingCanBeSwitchedOff() async {
+    let result = await composed("eins neue Zeile zwei press enter") { $0.style.formats = false }
+    #expect(result.passage.plain == "Eins neue Zeile zwei press enter.")
+    #expect(!result.pressesReturn)
+}
+
+@Test func rulesAndMediumNeedTheLargeModel() async {
+    #expect(await composed("ja") { $0.style.cleanup = .medium }.passage.plain == "[Medium] Ja.")
+    #expect(await composed("ja", app: "com.apple.mail") { $0.style.rules[.email] = "REGEL: Sieze immer." }.passage.plain == "[Regel] Ja.")
+    #expect(await composed("ja", app: "com.apple.Notes") { $0.style.rules[.email] = "REGEL" }.passage.plain == "Ja.")
+}
+
+@Test func aFailedRewriteKeepsTheCleanText() async {
+    struct Failure: Error {}
+    var style = StyleSettings()
+    style.cleanup = .medium
+    let result = await Composer(words: [], snippets: [], style: style)
+        .compose("gut", app: nil, clean: { text, _ in text }, rewrite: { _, _ in throw Failure() })
+    #expect(result.passage.plain == "gut")
+}
+
+@Test func styleSettingsAreStoredAndForgiving() throws {
+    let folder = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    #expect(StyleSettings.load(from: folder) == StyleSettings())
+    var style = StyleSettings()
+    style.tones[.work] = .excited
+    style.rules[.email] = "Sieze immer."
+    style.cleanup = .medium
+    style.apps["com.example"] = .personal
+    try style.save(to: folder)
+    #expect(StyleSettings.load(from: folder) == style)
+}
