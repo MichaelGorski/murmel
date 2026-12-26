@@ -10,6 +10,7 @@ public actor TextEngine {
         case tooLong
         case decodeFailed(Int32)
         case invalidGrammar
+        case noAnswer
 
         public var errorDescription: String? {
             switch self {
@@ -18,6 +19,7 @@ public actor TextEngine {
             case .tooLong: "The text is too long for the text model."
             case .decodeFailed(let code): "The text model stopped with code \(code)."
             case .invalidGrammar: "The output format is invalid."
+            case .noAnswer: "The text model gave no answer."
             }
         }
     }
