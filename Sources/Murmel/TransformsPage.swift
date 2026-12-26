@@ -43,7 +43,8 @@ struct TransformsPage: View {
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], spacing: 12) {
                     ForEach(model.language.transforms) { transform in
-                        TransformCard(transform: transform, combo: shortcuts[.transform(transform.id)]) { edited = transform }
+                        let combo = shortcuts[.transform(transform.id)]
+                        TransformCard(transform: transform, combo: combo, isTaken: combo.map(model.refused.contains) == true) { edited = transform }
                             .contextMenu {
                                 Button("Change…", systemImage: "pencil") { edited = transform }
                                 Button("Remove", systemImage: "trash", role: .destructive) { model.language.remove(transform) }
@@ -70,14 +71,17 @@ struct TransformsPage: View {
 private struct TransformCard: View {
     let transform: Transform
     let combo: KeyCombo?
+    /// Another app has the keys.
+    let isTaken: Bool
     let edit: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: edit) {
             VStack(alignment: .leading, spacing: 5) {
-                Group {
+                HStack(spacing: 8) {
                     if let combo { KeyCaps(combo) } else { Text("No shortcut").font(.system(size: 11.5)).foregroundStyle(.tertiary) }
+                    if isTaken { Text("Taken by another app").font(.system(size: 11.5)).foregroundStyle(Theme.orange).lineLimit(1) }
                 }
                 .frame(height: 26).padding(.bottom, 8)
                 Text(transform.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)

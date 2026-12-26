@@ -1,14 +1,14 @@
 import Foundation
 
-/// Decides when a dictation starts and ends. Holding the key records until it is released; a short tap records
-/// hands-free until the next tap.
+/// Decides when a dictation starts and ends. Holding the key records until it is released; a short tap, or two in a
+/// row, records hands-free until the next tap.
 public struct Hotkey: Sendable {
     public enum Event: Sendable {
         case down, up
         /// Any other key. The hotkey also types characters such as "@" and "€" on a German keyboard.
         case otherKey
         case escape
-        /// A click on the bar or the shortcut for hands-free.
+        /// A click on the bar, the shortcut for hands-free, or Space while fn is held.
         case toggle
     }
 
@@ -33,7 +33,11 @@ public struct Hotkey: Sendable {
     /// A special character is typed within this time. Later, a touched key must not throw away what was said.
     static let characterLimit: TimeInterval = 1
 
+    /// Other apps want two taps for hands-free. The second one belongs to the first.
+    public static let doubleTapLimit: TimeInterval = 0.5
+
     public private(set) var state = State.idle
+    private var tapped = -TimeInterval.infinity
 
     public init() {}
 
@@ -60,6 +64,7 @@ public struct Hotkey: Sendable {
 
         case (.holding(let since), .up) where time - since < Self.tapLimit:
             state = .handsFree
+            tapped = time
             return nil
         case (.holding, .up), (.holding, .down):  // a second press means that the release got lost
             state = .idle
@@ -70,6 +75,8 @@ public struct Hotkey: Sendable {
         case (.holding, .otherKey):
             return nil
 
+        case (.handsFree, .down) where time - tapped < Self.doubleTapLimit:
+            return nil
         case (.handsFree, .down):
             state = .ending
             return nil

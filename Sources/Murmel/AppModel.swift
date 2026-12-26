@@ -14,6 +14,8 @@ import os
     private(set) var status = Status.loading
     /// False until macOS lets Murmel notice the dictation key.
     private(set) var hearsKey = false
+    /// False while macOS still opens its emoji window when fn is pressed.
+    private(set) var ownsGlobe = false
     /// Shortcuts that another app has taken.
     private(set) var refused: [KeyCombo] = []
 
@@ -59,6 +61,7 @@ import os
     let calendar: MeetingCalendar
     let screen = ScreenPicture()
     @ObservationIgnored private let shortcuts = HotkeyCenter()
+    @ObservationIgnored private let globe = GlobeFilter()
     @ObservationIgnored private var calls: CallWatcher?
 
     init(library: URL = Folders.library, dictations: [Dictation] = [], preferences: Preferences = .shared, calendar: MeetingCalendar = .init(),
@@ -231,6 +234,13 @@ import os
             // Works without a restart as soon as the permission is there.
             while !dictation.keys.start() { try? await Task.sleep(for: .seconds(1)) }
             hearsKey = true
+        }
+        Task { [globe, preferences] in
+            for await key in Observations({ preferences.dictationKey }) { globe.turn(on: key == .function) }
+        }
+        Task {
+            while !Permission.insertion.isGranted { try? await Task.sleep(for: .seconds(1)) }
+            ownsGlobe = globe.start()
         }
         let start = ContinuousClock.now
         do {

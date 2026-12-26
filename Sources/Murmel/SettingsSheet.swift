@@ -159,7 +159,7 @@ private struct ShortcutSettings: View {
     var body: some View {
         @Bindable var preferences = model.preferences
         SettingsGroup(title: "Dictation") {
-            SettingRow(title: "Speak", detail: "Hold it while you speak, or tap it once and again at the end.") {
+            SettingRow(title: "Speak", detail: "Hold it while you speak. To speak hands-free, tap it\(preferences.dictationKey == .function ? " or press fn and Space" : ""), and tap again at the end.") {
                 Picker("Speak", selection: $preferences.dictationKey) { ForEach(DictationKey.allCases, id: \.self) { Text($0.name) } }.labelsHidden().fixedSize()
             }
             SettingRow(title: "Cancel") { KeyCaps(["esc"]) }
@@ -168,8 +168,12 @@ private struct ShortcutSettings: View {
             row(.pasteLast)
             row(.copyLast)
         }
-        if preferences.dictationKey == .function {
-            Text("For this key, set “Press 🌐 key to” to “Do Nothing” under Keyboard in the System Settings.").font(.system(size: 12.5)).foregroundStyle(.secondary)
+        if preferences.dictationKey == .function, !model.ownsGlobe {
+            SettingsGroup {
+                SettingRow(title: "macOS answers fn as well", detail: "Set “Press 🌐 key to” to “Do Nothing”, or the emoji window opens too.") {
+                    Button("Open Settings", action: Permission.openKeyboardSettings).buttonStyle(.soft)
+                }
+            }
         }
         SettingsGroup(title: "Notes and meetings") {
             row(.note)
@@ -360,7 +364,7 @@ private struct HelpPage: View {
         SettingsGroup(title: "Speaking") {
             ForEach([
                 Item(id: "Dictate", text: "Hold \(key), speak, let go. The text appears where the cursor is."),
-                Item(id: "Hands-free", text: "Tap \(key) once, speak as long as you like, tap again. The bar can pause it. After a minute of silence it ends by itself."),
+                Item(id: "Hands-free", text: "Tap \(key)\(model.preferences.dictationKey == .function ? " or press fn and Space" : ""), speak as long as you like, tap again. The bar can pause it. After a minute of silence it ends by itself."),
                 Item(id: "Cancel", text: "Esc, or ✕ on the bar. “Undo” brings the text back."),
                 Item(id: "Signs", text: "Say “new line”, “new paragraph”, “bullet point”, or “press enter” after a short pause. In German: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“, „Enter drücken“."),
                 Item(id: "Correct yourself", text: "“On Tuesday, no, on Wednesday” becomes “on Wednesday”."),
@@ -375,7 +379,7 @@ private struct HelpPage: View {
             row(Item(id: "Transforms", text: "Select a text and press the keys of a transform. ⌘Z brings the old text back."))
         }
         SettingsGroup(title: "If something does not work") {
-            row(Item(id: "The key does nothing", text: "Look under Permissions. After an update of macOS, turn Murmel off and on again under Input Monitoring in the System Settings."))
+            row(Item(id: "The key does nothing", text: "Look under Permissions, and under Shortcuts whether another app uses the same keys. After an update of macOS, turn Murmel off and on again under Input Monitoring in the System Settings."))
             row(Item(id: "“Copied. Press ⌘V”", text: "Another app was in front, or macOS does not let Murmel paste. The text is in the clipboard."))
             row(Item(id: "The others are missing in a meeting", text: "Allow Murmel under Screen & System Audio Recording in the System Settings."))
             row(Item(id: "A name is always wrong", text: "Put it into the dictionary, or correct it in the list on Home. Murmel learns it."))

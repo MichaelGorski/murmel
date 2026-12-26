@@ -80,6 +80,8 @@ enum Permission: CaseIterable, Identifiable {
     /// macOS asks for this one itself at the first meeting and offers no way to look it up.
     static func openSystemAudioSettings() { openSettings("Privacy_ScreenCapture") }
 
+    static func openKeyboardSettings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!) }
+
     private static func openSettings(_ pane: String) {
         NSWorkspace.shared.open(
             URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)")!)

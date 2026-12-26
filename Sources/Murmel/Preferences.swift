@@ -25,7 +25,7 @@ import SwiftUI
         self.defaults = defaults
         func read<Value>(_ key: String, _ standard: Value) -> Value { defaults.object(forKey: key) as? Value ?? standard }
         look = Look(rawValue: read("look", "")) ?? .system
-        dictationKey = DictationKey(rawValue: read("dictationKey", "")) ?? .rightOption
+        dictationKey = DictationKey(rawValue: read("dictationKey", "")) ?? .function
         microphone = read("microphone", "")
         playsSounds = read("playsSounds", true)
         mutesSound = read("mutesSound", false)
@@ -78,7 +78,7 @@ import SwiftUI
 
 /// The key to hold while speaking.
 enum DictationKey: String, CaseIterable {
-    case rightOption, rightCommand, rightControl, function
+    case function, rightOption, rightCommand, rightControl
 
     var name: String {
         switch self {

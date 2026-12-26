@@ -275,15 +275,15 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     let name = "murmel-test-\(UUID())", defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let first = Preferences(defaults)
-    #expect(first.dictationKey == .rightOption && first.soundDays == 14 && first.playsSounds && !first.mutesSound && first.autoTransform == nil)
-    first.dictationKey = .function
+    #expect(first.dictationKey == .function && first.soundDays == 14 && first.playsSounds && !first.mutesSound && first.autoTransform == nil)
+    first.dictationKey = .rightCommand
     first.soundDays = 0
     first.autoTransform = Transform.builtIn[0].id
     first.barEdge = .left
     first.closedBanners.insert("home")
     first.playsSounds = false
     let second = Preferences(defaults)
-    #expect(second.dictationKey == .function && second.soundDays == 0 && second.autoTransform == Transform.builtIn[0].id && second.barEdge == .left)
+    #expect(second.dictationKey == .rightCommand && second.soundDays == 0 && second.autoTransform == Transform.builtIn[0].id && second.barEdge == .left)
     #expect(second.closedBanners == ["home"] && !second.playsSounds)
     second.autoTransform = nil
     #expect(Preferences(defaults).autoTransform == nil)

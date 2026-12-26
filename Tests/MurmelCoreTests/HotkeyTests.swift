@@ -54,3 +54,14 @@ private func actions(_ events: [(Hotkey.Event, TimeInterval)]) -> [Hotkey.Action
 @Test func typingIsNotACancelledDictation() {
     #expect(actions([(.down, 0), (.otherKey, 0.2)]) == [.start, .discard])
 }
+
+@Test func twoTapsInARowAreHandsFreeToo() {
+    // As in other apps. A tap later on ends it.
+    #expect(actions([(.down, 0), (.up, 0.1), (.down, 0.3), (.up, 0.4), (.down, 8), (.up, 8.1)]) == [.start, nil, nil, nil, nil, .finish])
+}
+
+@Test func spaceWhileHoldingTurnsIntoHandsFree() {
+    // fn+Space, let go of both, speak, fn+Space again.
+    let events: [(Hotkey.Event, TimeInterval)] = [(.down, 0), (.toggle, 0.1), (.up, 0.2), (.down, 9), (.toggle, 9.1), (.up, 9.2)]
+    #expect(actions(events) == [.start, nil, nil, nil, .finish, nil])
+}

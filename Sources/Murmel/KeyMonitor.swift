@@ -2,6 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
 import MurmelCore
+import Synchronization
+import os
 
 /// Watches the dictation key in every app. It only listens: no key press is changed or held back, except Esc while a
 /// dictation runs.
@@ -21,6 +23,9 @@ import MurmelCore
     private var key: DictationKey { chosen() }
     /// Pressing a shortcut of Murmel does not move the cursor either.
     var isOwnShortcut: (CGKeyCode, UInt64) -> Bool = { _, _ in false }
+
+    /// Seconds since the Mac started. Tests have a clock of their own.
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     private var hotkey = Hotkey()
     /// Started by a shortcut, whose own keys come and go in any order.
@@ -46,6 +51,8 @@ import MurmelCore
                 callback: { _, type, event, context in
                     // Murmel's own ⌘V must not cancel the next dictation.
                     if event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) { return Unmanaged.passUnretained(event) }
+                    // A held key repeats itself.
+                    if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return Unmanaged.passUnretained(event) }
                     let monitor = Unmanaged<KeyMonitor>.fromOpaque(context!).takeUnretainedValue()
                     let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
                     let flags = event.flags.rawValue
@@ -55,6 +62,7 @@ import MurmelCore
         else { return false }
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         self.tap = tap
+        log.notice("Listens for \(self.key.symbol, privacy: .public)")
         return true
     }
 
@@ -74,14 +82,19 @@ import MurmelCore
             guard flags & key.mask != 0 else { return handle(.up) }
             // Together with another modifier it is a shortcut and not a dictation.
             if hotkey.state == .idle, flags & key.others != 0 { return }
+            log.notice("Heard \(self.key.symbol, privacy: .public)")
             handle(.down)
         case .flagsChanged:
             handle(.otherKey)
+        case .keyDown where code == GlobeFilter.globe:
+            break
+        case .keyDown where key == .function && hotkey.state != .idle && GlobeFilter.isSpace(code, flags):
+            handle(.toggle)
         case .keyDown:
-            if !isOwnShortcut(code, flags) { lastInput = ProcessInfo.processInfo.systemUptime }
+            if !isOwnShortcut(code, flags) { lastInput = now() }
             handle(Int(code) == kVK_Escape ? .escape : .otherKey)
         default:
-            if !isOwnClick() { lastInput = ProcessInfo.processInfo.systemUptime }
+            if !isOwnClick() { lastInput = now() }
         }
     }
 
@@ -89,7 +102,7 @@ import MurmelCore
     func handle(_ event: Hotkey.Event) {
         if case .escape = event, hotkey.state == .idle { return needsEscape ? onEscape() : () }
         if case .otherKey = event, isShortcut { return }
-        let action = hotkey.handle(event, at: ProcessInfo.processInfo.systemUptime)
+        let action = hotkey.handle(event, at: now())
         if case .down = event, action == .start, !isShortcut { watchForLostRelease() }
         if case .holding = hotkey.state {} else { releaseCheck?.invalidate() }
         if hotkey.state == .idle { isShortcut = false }
@@ -121,6 +134,77 @@ import MurmelCore
         guard active != hasEscape else { return }
         hasEscape = active
         escape?.register(active ? [(KeyCombo(code: UInt16(kVK_Escape), modifiers: [], key: "⎋"), { [weak self] in if $0 == .down { self?.handle(.escape) } })] : [])
+    }
+}
+
+private let log = Logger(subsystem: "Murmel", category: "keys")
+
+/// While fn is the dictation key, macOS must not answer it as well: when fn comes up, macOS makes a key of its own out of
+/// it, which opens the emoji window. This one is held back, and so is the space of fn+Space.
+///
+/// Every key waits for the answer, so it comes from a thread that has nothing else to do.
+final class GlobeFilter: Sendable {
+    /// What macOS makes out of fn.
+    static let globe: CGKeyCode = 179
+
+    static func isSpace(_ code: CGKeyCode, _ flags: UInt64) -> Bool {
+        let flags = CGEventFlags(rawValue: flags)
+        return Int(code) == kVK_Space && flags.contains(.maskSecondaryFn) && flags.isDisjoint(with: [.maskControl, .maskAlternate, .maskShift, .maskCommand])
+    }
+
+    static func holdsBack(_ code: CGKeyCode, _ flags: UInt64) -> Bool { code == globe || isSpace(code, flags) }
+
+    private struct State {
+        var isOn = false
+        nonisolated(unsafe) var tap: CFMachPort?
+    }
+    private let state = Mutex(State())
+
+    /// Off for every other dictation key: then no key has to wait.
+    func turn(on isOn: Bool) {
+        state.withLock {
+            $0.isOn = isOn
+            if let tap = $0.tap { CGEvent.tapEnable(tap: tap, enable: isOn) }
+        }
+    }
+
+    /// Needs the permission to insert text. Returns false when macOS refuses.
+    func start() -> Bool {
+        let mask = [CGEventType.keyDown, .keyUp].reduce(CGEventMask(0)) { $0 | 1 << CGEventMask($1.rawValue) }
+        guard
+            // At the end, so that `KeyMonitor` still sees what is held back here.
+            let tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap, eventsOfInterest: mask,
+                callback: { _, type, event, context in
+                    let filter = Unmanaged<GlobeFilter>.fromOpaque(context!).takeUnretainedValue()
+                    guard type == .keyDown || type == .keyUp else {
+                        // macOS turned the filter off, because an answer took too long.
+                        filter.state.withLock { if $0.isOn, let tap = $0.tap { CGEvent.tapEnable(tap: tap, enable: true) } }
+                        return Unmanaged.passUnretained(event)
+                    }
+                    let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+                    guard GlobeFilter.holdsBack(code, event.flags.rawValue) else { return Unmanaged.passUnretained(event) }
+                    if type == .keyDown { log.notice("Held back \(code == GlobeFilter.globe ? "the emoji window" : "a space", privacy: .public)") }
+                    return nil
+                }, userInfo: Unmanaged.passRetained(self).toOpaque()),
+            let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        else {
+            log.error("macOS refused the filter for fn")
+            return false
+        }
+        state.withLock {
+            $0.tap = tap
+            CGEvent.tapEnable(tap: tap, enable: $0.isOn)
+        }
+        nonisolated(unsafe) let keys = source
+        let thread = Thread {
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), keys, .commonModes)
+            CFRunLoopRun()
+        }
+        thread.name = "Murmel fn"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        return true
     }
 }
 

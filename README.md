@@ -4,13 +4,13 @@ Private dictation, meeting notes and notes for this Mac, in German and English. 
 
 ## Dictate
 
-- Hold the **right Option key**, speak, release. The cleaned text appears at the cursor.
-- Tap the key once to speak hands-free, tap again to finish. The bar at the edge of the screen pauses, cancels and finishes. It also ends after a minute of silence.
+- Hold **fn**, speak, release. The cleaned text appears at the cursor.
+- Tap fn (once or twice), or press fn and Space, to speak hands-free; tap again to finish. The bar at the edge of the screen pauses, cancels and finishes. It also ends after a minute of silence.
 - **Esc** cancels. "Undo" on the bar brings the text back, and Home keeps cancelled and failed dictations for "Recover" and "Try Again".
 - Say "neue Zeile", "new paragraph", "Komma", "erstens … zweitens …". After a short pause, "press enter" or "Enter drücken" sends the message.
 - If you switch to another app before the text is ready, it is only copied. Press ⌘V where you want it.
 
-Right Option still types `@`, `€` and brackets on the German keyboard: another key within the first second cancels the dictation. Settings > Shortcuts offers other keys.
+While Murmel runs, fn no longer opens the emoji window of macOS (⌃⌘Space still does). fn with an arrow or another key works as before: another key within the first second cancels the dictation. Settings > Shortcuts offers other keys, such as right Option.
 
 | Keys | |
 |---|---|

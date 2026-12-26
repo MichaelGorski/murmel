@@ -15,7 +15,8 @@ import os
     /// Counts over all centres, because every handler of the app sees every shortcut.
     private static var lastID: UInt32 = 0
 
-    /// Replaces all shortcuts. Returns the ones that another app has taken.
+    /// Replaces all shortcuts. Returns the ones that another app has taken. macOS only tells when Murmel wants them for
+    /// itself alone; otherwise it says yes and gives the keys to the other app.
     @discardableResult func register(_ combos: [(combo: KeyCombo, action: (Press) -> Void)]) -> [KeyCombo] {
         for reference in references { UnregisterEventHotKey(reference) }
         references = []
@@ -27,7 +28,8 @@ import os
             let id = Self.lastID
             var reference: EventHotKeyRef?
             let status = RegisterEventHotKey(
-                UInt32(combo.code), combo.modifiers.carbon, EventHotKeyID(signature: Self.signature, id: id), GetApplicationEventTarget(), 0, &reference)
+                UInt32(combo.code), combo.modifiers.carbon, EventHotKeyID(signature: Self.signature, id: id), GetApplicationEventTarget(),
+                OptionBits(kEventHotKeyExclusive), &reference)
             guard status == noErr, let reference else {
                 Logger(subsystem: "Murmel", category: "keys").error("Shortcut \(combo.label) refused: \(status)")
                 refused.append(combo)
