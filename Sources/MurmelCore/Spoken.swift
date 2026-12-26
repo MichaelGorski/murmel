@@ -18,6 +18,23 @@ public struct Spoken: Sendable, Equatable {
         "beim", "letzte", "letzten", "nächsten", "ersten", "zweiten", "dritten", "unser", "unsere", "unseren", "unserem", "unserer", "euer", "eure", "euren",
         "the", "a", "an", "this", "that", "another", "each", "every", "one", "no", "my", "your", "first", "last", "second", "trial", "our", "their", "its",
     ]
+    /// These belong to a noun of another gender, so they stand for something themselves: "So machen wir das Punkt."
+    private enum Gender {
+        case masculine, feminine, neuter
+
+        var foreign: Set<String> {
+            switch self {
+            case .masculine: ["das", "die", "diese", "dieses", "eine", "keine", "jede", "jedes", "meine", "deine", "unsere", "eure"]
+            case .feminine: ["das", "der", "den", "dem", "dieser", "dieses", "diesen", "diesem", "ein", "einen", "einem", "kein", "keinen", "mein", "meinen", "dein", "deinen"]
+            case .neuter: ["der", "den", "die", "diese", "dieser", "diesen", "eine", "einen", "keine", "keinen", "jede", "jeder", "jeden", "meine", "meinen", "deine", "deinen"]
+            }
+        }
+    }
+    private static let genders: [String: Gender] = [
+        "punkt": .masculine, "doppelpunkt": .masculine, "strichpunkt": .masculine, "gedankenstrich": .masculine, "bindestrich": .masculine,
+        "neuer absatz": .masculine, "neuen absatz": .masculine, "zeilenumbruch": .masculine, "stichpunkt": .masculine, "aufzählungspunkt": .masculine,
+        "spiegelstrich": .masculine, "neue zeile": .feminine, "nächste zeile": .feminine, "komma": .neuter, "semikolon": .neuter,
+    ]
     private static let digits: Set = [
         "null", "eins", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "nummer",
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "number",
@@ -45,7 +62,7 @@ public struct Spoken: Sendable, Equatable {
         while let match = rest.firstMatch(of: /(?i)(?:^|\s+)(neuer absatz|neuen absatz|new paragraph|neue zeile|nächste zeile|zeilenumbruch|new line|next line|line break)(?=[\s,.;:!?]|$)[,.;:]?\s*/) {
             let before = String(rest[..<match.range.lowerBound]), after = String(rest[match.range.upperBound...])
             // "our new line of products" is about a line even without a comma.
-            let isThing = Self.isThing(after: part + before, isGerman: match.1.lowercased().contains(/absatz|zeile/)) || after.hasPrefix("of ")
+            let isThing = Self.isThing(match.1.lowercased(), after: part + before) || after.hasPrefix("of ")
             if isThing || (part + before).trimmingCharacters(in: .whitespaces).isEmpty || after.isEmpty {
                 part += String(rest[..<match.range.upperBound])
             } else {
@@ -66,14 +83,16 @@ public struct Spoken: Sendable, Equatable {
 
     /// "the comma", "ein sehr guter Punkt", "our brand new line": the words in front say that the next one is a thing and
     /// not a command.
-    private static func isThing(after before: String, isGerman: Bool, isAlsoAWord: Bool = false) -> Bool {
+    private static func isThing(_ name: String, after before: String, isAlsoAWord: Bool = false) -> Bool {
+        let isGerman = !englishSigns.contains(name), foreign = genders[name]?.foreign ?? []
+        func isArticle(_ word: String) -> Bool { articles.contains(word.lowercased()) && !foreign.contains(word.lowercased()) }
         // Only the words of the same clause.
         let clause = before.split(omittingEmptySubsequences: false, whereSeparator: { ".,;:!?".contains($0) }).last.map(String.init) ?? ""
         let words = clause.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let last = words.last else { return false }
-        if articles.contains(last.lowercased()) || ["brand", "ganz", "völlig", "komplett", "whole"].contains(last) { return true }
+        if isArticle(last) || ["brand", "ganz", "völlig", "komplett", "whole"].contains(last) { return true }
         // "Is that right question mark": further away, "that" is no article.
-        let place = words.lastIndex { articles.contains($0.lowercased()) && !["that", "this"].contains($0.lowercased()) }.flatMap { words.count - $0 <= 3 ? $0 : nil }
+        let place = words.lastIndex { isArticle($0) && !["that", "this"].contains($0.lowercased()) }.flatMap { words.count - $0 <= 3 ? $0 : nil }
         // "Guter Punkt." has no article.
         guard place != nil || (isGerman && isAlsoAWord && words.count <= 2 && last.hasSuffix("er")) else { return false }
         let between = place.map { words[($0 + 1)...] } ?? words[...]
@@ -124,6 +143,7 @@ public struct Spoken: Sendable, Equatable {
 
     private static let englishSigns: Set = [
         "question mark", "exclamation mark", "exclamation point", "semicolon", "colon", "comma", "full stop", "period", "open parenthesis", "close parenthesis", "hyphen",
+        "new paragraph", "new line", "next line", "line break", "bullet point",
     ]
 
     /// Writes "Hallo Komma Anna" as "Hallo, Anna".
@@ -138,8 +158,11 @@ public struct Spoken: Sendable, Equatable {
             let before = result + text.substring(with: NSRange(location: end, length: match.range.location - end))
             let after = text.substring(from: match.range.location + match.range.length)
             let next = after.split(whereSeparator: \.isWhitespace).first.map(String.init)
-            guard let last = before.split(whereSeparator: \.isWhitespace).last.map(String.init),
-                !isThing(after: before, isGerman: !englishSigns.contains(name), isAlsoAWord: isAlsoAWord) else { continue }
+            guard let last = before.split(whereSeparator: \.isWhitespace).last.map(String.init) else { continue }
+            // "Passt das Fragezeichen?": the recogniser heard a question, so the sign was meant.
+            let isQuestion = text.substring(with: match.range(at: 2)).contains("?") && ["fragezeichen", "question mark"].contains(name)
+                && ["das", "that", "this"].contains(last.lowercased())
+            guard isQuestion || !isThing(name, after: before, isAlsoAWord: isAlsoAWord) else { continue }
             if name == "colon", next?.lowercased().hasPrefix("cancer") == true { continue }
             if isNumber(last), next.map(isNumber) == true { continue }  // "drei Komma fünf"
             if isAlsoAWord, let next, next.first?.isUppercase != true || isNumber(next) { continue }
@@ -182,9 +205,16 @@ public struct Spoken: Sendable, Equatable {
             if places.count >= count.least { return list(text, places) { "\($0 + 1). " } }
         }
         var bullets: [Range<String.Index>] = []
-        while let place = marker("stichpunkt|aufzählungspunkt|spiegelstrich|bullet point", in: text, from: bullets.last?.upperBound ?? text.startIndex) { bullets.append(place) }
+        for match in text.matches(of: /(?i)\b(stichpunkt|aufzählungspunkt|spiegelstrich|bullet point)\b[,:]?\s+/) {
+            let before = String(text[..<match.range.lowerBound]), last = WordErrors.words(before).last ?? ""
+            // "Bullet point by bullet point" and "the second bullet point" are no list.
+            let isApart = before.isEmpty || before.contains(/[.,;:!?]\s*$/)
+            if isApart || !(between.contains(last) || isThing(match.1.lowercased(), after: before)) { bullets.append(match.range) }
+        }
         return bullets.count > 1 ? list(text, bullets) { _ in "- " } : text
     }
+
+    private static let between: Set = ["für", "um", "nach", "zu", "von", "pro", "per", "als", "mit", "by", "after", "from", "to", "as", "with", "for"]
 
     /// Only at the start of a clause: "the second time" does not count.
     private static func marker(_ name: String, in text: String, from start: String.Index) -> Range<String.Index>? {

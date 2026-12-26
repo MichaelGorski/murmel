@@ -149,6 +149,16 @@ func talkingAboutTheKeyDoesNotPressIt(raw: String) {
     ("Das ist mir egal Punkt", "Das ist mir egal."),
     ("That is good period", "That is good."),
     ("Is that right question mark", "Is that right?"),
+    // "das" is no article of "Punkt", and "den" none of "Komma".
+    ("So machen wir das Punkt", "So machen wir das."),
+    ("Ich kenne die Punkt Wir reden morgen", "Ich kenne die. Wir reden morgen"),
+    ("Frag den Komma der weiß das Punkt", "Frag den, der weiß das."),
+    ("Dann nimm den Punkt raus.", "Dann nimm den Punkt raus."),
+    ("Siehst du das Komma?", "Siehst du das Komma?"),
+    // The voice went up: it is a question already.
+    ("Passt das Fragezeichen?", "Passt das?"),
+    ("Can you do that question mark?", "Can you do that?"),
+    ("Das Fragezeichen fehlt.", "Das Fragezeichen fehlt."),
 ])
 func signsAreSpoken(raw: String, expected: String) {
     #expect(Spoken.signs(in: raw) == expected)
@@ -162,6 +172,11 @@ func signsAreSpoken(raw: String, expected: String) {
     ("Zweitens ist das egal.", "Zweitens ist das egal."),
     ("Einkauf: Stichpunkt Milch, Stichpunkt Brot.", "Einkauf:\n- Milch\n- Brot"),
     ("Shopping: bullet point milk, bullet point bread", "Shopping:\n- Milk\n- Bread"),
+    ("Shopping list: bullet point milk bullet point bread bullet point eggs.", "Shopping list:\n- Milk\n- Bread\n- Eggs"),
+    ("Einkauf Stichpunkt Milch Stichpunkt Brot", "Einkauf:\n- Milch\n- Brot"),
+    ("I went through it bullet point by bullet point.", "I went through it bullet point by bullet point."),
+    ("Ich habe alles Stichpunkt für Stichpunkt notiert.", "Ich habe alles Stichpunkt für Stichpunkt notiert."),
+    ("The first bullet point is good and the second bullet point is bad.", "The first bullet point is good and the second bullet point is bad."),
 ])
 func listsAreWrittenAsLists(text: String, expected: String) {
     #expect(Spoken.lists(in: text) == expected)
