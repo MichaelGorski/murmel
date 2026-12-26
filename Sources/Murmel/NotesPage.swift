@@ -28,7 +28,12 @@ struct NotesPage: View {
             .padding(EdgeInsets(top: 30, leading: 14, bottom: 14, trailing: 10))
             .frame(width: 268)
             Theme.line.frame(width: 1)
-            if let open {
+            if let open, model.notes.inWindows.contains(open.id) {
+                EmptyNote(title: "Open in its own window", symbol: "macwindow.on.rectangle", text: "Close the window to go on here.") {
+                    Button("Show Window") { model.openWindow(for: open) }.buttonStyle(.ink)
+                }
+                .frame(maxHeight: .infinity)
+            } else if let open {
                 NoteView(model: model, note: open).id(open.id)
             } else {
                 EmptyNote(title: search.isEmpty ? "No notes yet" : "Nothing found", symbol: "note.text", text: "Type or dictate. A note can also float above your other windows.") {
@@ -125,9 +130,17 @@ struct NoteView: View {
             .padding(.horizontal, 14).frame(height: 44)
             .background { if isFloating { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) } }
             NoteEditor(model: editor).padding(.horizontal, isFloating ? 6 : 24)
+            // The page has an alert for this.
+            if isFloating, let problem = model.notes.problem {
+                Text(problem).font(.system(size: 11.5)).foregroundStyle(Theme.orange).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .onAppear { editor.open(note, in: model.notes) }
-        .onDisappear { editor.save() }
+        .onDisappear {
+            editor.save()
+            if isFloating { model.notes.inWindows.remove(note.id) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in editor.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .saveNow)) { _ in editor.save() }
     }
 

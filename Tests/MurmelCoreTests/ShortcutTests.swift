@@ -39,13 +39,13 @@ private func combo(_ key: String, _ code: UInt16, _ modifiers: KeyCombo.Modifier
 @Test func shortcutsAreKept() throws {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    #expect(Shortcuts.load(from: folder) == Shortcuts())
+    #expect(try Shortcuts.load(from: folder) == Shortcuts())
     var shortcuts = Shortcuts()
     let own = UUID()
     try shortcuts.set(combo("9", 25, [.control, .option]), for: .transform(own))
     try shortcuts.set(nil, for: .meeting)
     try shortcuts.save(to: folder)
-    let read = Shortcuts.load(from: folder)
+    let read = try Shortcuts.load(from: folder)
     #expect(read == shortcuts && read[.meeting] == nil && read[.transform(own)]?.label == "⌃⌥9")
     // The built-in transforms have theirs from the start, and every default can be used.
     #expect(Shortcuts()[.transform(Transform.builtIn[0].id)]?.label == "⌃⌥1")

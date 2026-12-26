@@ -147,6 +147,39 @@ import Testing
     }
 }
 
+/// The note is open here, and TextEdit or another window writes into it.
+@MainActor @Test func whatAnotherPlaceWroteIsNeverLost() throws {
+    try edit("Alt") { editor, notes, note in
+        let other = NoteEditorModel()
+        other.open(note, in: notes)
+        type("Neu, lang und wichtig. ", in: other)
+        other.save()
+        #expect(editor.plain == "Alt")
+        // Nothing was typed here, so the new text is shown.
+        editor.refresh()
+        #expect(editor.plain.contains("wichtig"))
+        type("Von dort. ", in: other)
+        other.save()
+        type("Von hier. ", in: editor)
+        editor.save()
+        let old = try notes.store.versions(of: note).map { try notes.store.content(of: $0).string }
+        #expect(notes[note.id]?.text.contains("Von hier.") == true && old.contains { $0.contains("Von dort.") })
+    }
+}
+
+@MainActor @Test func whatCouldNotBeSavedIsTriedAgain() throws {
+    try edit("Alt") { editor, notes, note in
+        let folder = notes.store.folder
+        type("Neu ", in: editor)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        editor.save()
+        #expect(notes.problem != nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        editor.save()
+        #expect(notes[note.id]?.text.contains("Neu") == true)
+    }
+}
+
 @MainActor @Test func whatIsTypedIsSavedByItself() async throws {
     let library = temporaryLibrary()
     defer { try? FileManager.default.removeItem(at: library) }

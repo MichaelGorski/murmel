@@ -89,3 +89,14 @@ private func insights(_ dictations: [Dictation] = [], _ meetings: [Insights.Meet
     #expect(weeks[3].seconds == last)
     #expect(weeks[0].seconds.isEmpty)
 }
+
+@Test func oldEntriesWithoutABundleBelongToTheirApp() {
+    let old = Dictation(date: now, app: "App", raw: "", text: "Zwei Wörter")
+    #expect(insights([said(1, 5), old]).apps.map(\.words) == [7] && insights([said(1, 5), old]).groups.map(\.group) == [.email])
+    #expect(insights([old]).apps.map(\.name) == ["App"])
+}
+
+@Test func onlySpokenWordsCount() {
+    let command = Dictation(date: now, app: nil, raw: "Schreib eine Mail an den Vermieter", text: String(repeating: "Wort ", count: 200), seconds: 3, isCommand: true)
+    #expect(insights([command]).words == 6 && insights([command]).wordsPerMinute == 120)
+}

@@ -36,7 +36,11 @@ import os
     var namesProject: Project.ID?
 
     /// The place in the conversation an answer comes from; the open meeting shows it.
-    var target: Int?
+    var target: Int? { didSet { if target != nil { jumps += 1 } } }
+    /// Counts up, so that the same place can be shown a second time.
+    private(set) var jumps = 0
+    /// The shortcut whose new keys are being waited for. Only one field at a time can take them.
+    var recordedShortcut: ShortcutAction?
 
     let library: URL
     let engines: Engines
@@ -77,6 +81,10 @@ import os
                 selection: TextInserter.selection, run: { try await Rewriter.run($0, on: $1, engine: engines.large()) }, front: DictationController.Target.front,
                 insert: TextInserter.insert, copy: TextInserter.copy, undo: TextInserter.undo))
         meetings.onTrash = { [projects] in projects.move([.meeting($0.folder.lastPathComponent)], to: nil) }
+        dictation.keys.chosen = { preferences.dictationKey }
+        dictation.keys.isOwnShortcut = { code, flags in
+            language.shortcuts.action(for: KeyCombo(code: code, modifiers: .init(NSEvent.ModifierFlags(rawValue: UInt(flags))), key: "")) != nil
+        }
         language.onShortcuts = { [weak self] in self?.registerShortcuts() }
         transformer.onShowChanges = { [weak self] in self?.changesRequests += 1 }
     }
@@ -119,10 +127,14 @@ import os
 
     /// Opens a new note in its own small window, wherever the user is.
     func newNote(with text: String = "") {
-        guard let note = notes.create(with: text) else { return }
+        if let note = notes.create(with: text) { openWindow(for: note) }
+    }
+    func openWindow(for note: Note) {
+        // The page may show this note and have unsaved words.
+        NotificationCenter.default.post(name: .saveNow, object: nil)
+        notes.inWindows.insert(note.id)
         noteRequest = note.id
     }
-    func openWindow(for note: Note) { noteRequest = note.id }
     func noteWindowOpened() { noteRequest = nil }
 
     func toggleMeeting() {
@@ -192,7 +204,6 @@ import os
         self.calls = calls
         Task { await calls.run() }
         registerShortcuts()
-        dictation.keys.key = preferences.dictationKey
         Task {
             // Works without a restart as soon as the permission is there.
             while !dictation.keys.start() { try? await Task.sleep(for: .seconds(1)) }
@@ -276,10 +287,30 @@ extension DictationController.Tools {
             play: { if preferences.playsSounds, meetings.recording == nil { ChimePlayer.play($0) } },
             mute: {
                 // In a call the others must stay audible.
-                guard preferences.mutesSound, meetings.recording == nil, meetings.callApp == nil, let device = Loudspeaker.mute() else { return nil }
-                return { Loudspeaker.unmute(device) }
+                guard preferences.mutesSound, meetings.recording == nil, meetings.callApp == nil else { return nil }
+                let hush = Hush(after: preferences.playsSounds ? .milliseconds(350) : .zero)
+                return { hush.end() }
             },
             soundDays: { preferences.soundDays })
+    }
+}
+
+/// Turns the sound of the Mac off, but only after the start of the dictation was heard.
+@MainActor private final class Hush {
+    private var device: AudioObjectID?
+    private var start: Task<Void, Never>?
+
+    init(after delay: Duration) {
+        start = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { device = Loudspeaker.mute() }
+        }
+    }
+
+    func end() {
+        start?.cancel()
+        if let device { Loudspeaker.unmute(device) }
+        device = nil
     }
 }
 

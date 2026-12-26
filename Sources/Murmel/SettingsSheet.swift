@@ -295,7 +295,7 @@ private struct DataSettings: View {
         }
         SettingsGroup(title: "Dictations") {
             SettingRow(title: "Keep the recordings", detail: "To play them and to write them again. Cancelled ones always stay for two weeks.") {
-                Picker("Keep the recordings", selection: $preferences.soundDays) {
+                Picker("Keep the recordings", selection: Binding(get: { preferences.soundDays }, set: keep)) {
                     Text("Not at all").tag(0)
                     Text("1 day").tag(1)
                     Text("2 weeks").tag(14)
@@ -317,7 +317,14 @@ private struct DataSettings: View {
             }
         }
         .task { size = await Task.detached { [library = model.library] in Self.size(of: library) }.value }
-        .onChange(of: preferences.soundDays) { model.history.clean(keeping: preferences.soundDays) }
+    }
+
+    /// A shorter time removes recordings at once, so it asks first.
+    private func keep(_ days: Int) {
+        let old = model.history.old(keeping: days).count
+        guard old == 0 || confirm("Delete \(count(old, "recording")) now?", "The texts stay. Recordings that are older than you want are removed for good.") else { return }
+        model.preferences.soundDays = days
+        model.history.clean(keeping: days)
     }
 
     private func count(_ number: Int, _ name: String) -> String { number == 1 ? "1 \(name)" : "\(number.formatted()) \(name)s" }
@@ -355,7 +362,7 @@ private struct HelpPage: View {
                 Item(id: "Dictate", text: "Hold \(key), speak, let go. The text appears where the cursor is."),
                 Item(id: "Hands-free", text: "Tap \(key) once, speak as long as you like, tap again. The bar can pause it. After a minute of silence it ends by itself."),
                 Item(id: "Cancel", text: "Esc, or ✕ on the bar. “Undo” brings the text back."),
-                Item(id: "Signs", text: "Say “new line”, “new paragraph”, “bullet point” or “press enter”. In German: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“, „Enter drücken“."),
+                Item(id: "Signs", text: "Say “new line”, “new paragraph”, “bullet point”, or “press enter” after a short pause. In German: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“, „Enter drücken“."),
                 Item(id: "Correct yourself", text: "“On Tuesday, no, on Wednesday” becomes “on Wednesday”."),
             ]) { row($0) }
         }

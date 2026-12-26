@@ -109,9 +109,12 @@ public struct Insights: Sendable {
         lastDay = days.keys.max()
 
         var apps: [String: (name: String, words: Int, count: Int)] = [:], groups: [AppGroup: Int] = [:]
+        // The first version of Murmel kept only the name of the app.
+        let bundles = Dictionary(counted.compactMap { entry in entry.0.app.flatMap { app in entry.0.bundle.map { (app, $0) } } }, uniquingKeysWith: { first, _ in first })
         for (dictation, count) in counted {
-            groups[group(dictation.bundle), default: 0] += count
-            guard let bundle = dictation.bundle ?? dictation.app else { continue }
+            let known = dictation.bundle ?? dictation.app.flatMap { bundles[$0] }
+            groups[group(known), default: 0] += count
+            guard let bundle = known ?? dictation.app else { continue }
             let old = apps[bundle] ?? (dictation.app ?? bundle, 0, 0)
             apps[bundle] = (old.name, old.words + count, old.count + 1)
         }

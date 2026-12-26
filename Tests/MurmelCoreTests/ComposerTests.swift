@@ -30,6 +30,12 @@ func snippetsAreFilledIn(text: String, expected: String) {
     #expect(Passage(markup: "*schräg* und **fett**").plain == "schräg und fett")
 }
 
+@Test func aCalculationIsNotFormatting() {
+    #expect(Passage(markup: "5*3*2 = 30") == Passage("5*3*2 = 30"))
+    #expect(Passage(markup: "2**3**4 und a*b*c") == Passage("2**3**4 und a*b*c"))
+    #expect(Passage(markup: "(*wichtig*), 5*3 und **fett**.") == Passage("(wichtig), 5*3 und fett.", html: "(<i>wichtig</i>), 5*3 und <b>fett</b>."))
+}
+
 @Test func snippetsAreStored() throws {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -51,6 +57,10 @@ func snippetsAreFilledIn(text: String, expected: String) {
     (.veryCasual, "Hallo Anna, ich schicke dir die PDF von GitHub.", "hallo anna, ich schicke dir die PDF von GitHub"),
     (.excited, "Danke. Das hat super geklappt. Bis morgen.", "Danke! Das hat super geklappt. Bis morgen!"),
     (.excited, "Kommst du?", "Kommst du?"),
+    (.excited, "Hallo Dr. Meier.", "Hallo Dr. Meier!"),
+    (.excited, "Das kostet z. B. 5 Euro.", "Das kostet z. B. 5 Euro!"),
+    (.excited, "Bis 3. Mai.", "Bis 3. Mai!"),
+    (.excited, "Ja. Das geht.", "Ja! Das geht!"),
 ])
 func tonesChangeOnlyTheSigns(tone: Tone, text: String, expected: String) {
     #expect(tone.apply(to: text) == expected)
@@ -79,6 +89,9 @@ func tonesChangeOnlyTheSigns(tone: Tone, text: String, expected: String) {
     ("Füge eine neue Zeile ein", ["Füge eine neue Zeile ein"], []),  // about a line, not a command
     ("Add a new line here", ["Add a new line here"], []),
     ("neue Zeile", ["neue Zeile"], []),
+    ("We launched our new line of products", ["We launched our new line of products"], []),
+    ("Add a brand new line here", ["Add a brand new line here"], []),
+    ("Das ist unsere neue Zeile hier", ["Das ist unsere neue Zeile hier"], []),
 ])
 func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
     let spoken = Spoken(raw)
@@ -95,6 +108,15 @@ func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
     #expect(!Spoken("press enter").pressesReturn)
 }
 
+/// A message that was sent cannot be taken back.
+@Test(arguments: [
+    "Du musst nur noch Enter drücken.", "Wir müssen danach nur Enter drücken.", "Nach der Eingabe Enter drücken.", "Type your name and just press enter.",
+    "Wenn du fertig bist, drück Enter.", "Gib den Namen ein und, sobald du fertig bist, drück Enter.", "To continue, press enter.", "Um zu speichern, drücke Enter",
+])
+func talkingAboutTheKeyDoesNotPressIt(raw: String) {
+    #expect(!Spoken(raw).pressesReturn && Spoken(raw).parts == [raw])
+}
+
 @Test(arguments: [
     ("hello comma Sam", "hello, Sam"),
     ("Hallo Komma Anna Ausrufezeichen", "Hallo, Anna!"),
@@ -108,6 +130,25 @@ func linesAreSpoken(raw: String, parts: [String], breaks: [String]) {
     ("We need three things colon milk", "We need three things: milk"),
     ("Der Kurs Klammer auf Teil zwei Klammer zu beginnt", "Der Kurs (Teil zwei) beginnt"),
     ("Er kommt für eine lange period of time", "Er kommt für eine lange period of time"),
+    // The sign is a thing that somebody describes.
+    ("Das ist ein sehr guter Punkt.", "Das ist ein sehr guter Punkt."),
+    ("Guter Punkt.", "Guter Punkt."),
+    ("Wichtiger Punkt: Wir brauchen mehr Zeit.", "Wichtiger Punkt: Wir brauchen mehr Zeit."),
+    ("Kommen wir zum nächsten wichtigen Punkt.", "Kommen wir zum nächsten wichtigen Punkt."),
+    ("That covers our notice period.", "That covers our notice period."),
+    ("Da steht ein großes Fragezeichen dahinter.", "Da steht ein großes Fragezeichen dahinter."),
+    ("There is a big question mark over this plan.", "There is a big question mark over this plan."),
+    ("Da steht das falsche Komma am Ende.", "Da steht das falsche Komma am Ende."),
+    ("The screening finds colon cancer early.", "The screening finds colon cancer early."),
+    // These are commands, although they look alike.
+    ("Ich habe das gekauft Punkt", "Ich habe das gekauft."),
+    ("Ich finde das sehr gut Komma aber teuer", "Ich finde das sehr gut, aber teuer"),
+    ("Kannst du das heute noch machen Fragezeichen", "Kannst du das heute noch machen?"),
+    ("Machst du das heute Fragezeichen", "Machst du das heute?"),
+    ("Danke Ausrufezeichen", "Danke!"),
+    ("Das ist mir egal Punkt", "Das ist mir egal."),
+    ("That is good period", "That is good."),
+    ("Is that right question mark", "Is that right?"),
 ])
 func signsAreSpoken(raw: String, expected: String) {
     #expect(Spoken.signs(in: raw) == expected)
@@ -138,7 +179,7 @@ private func composed(_ raw: String, app: String? = nil, _ change: (inout Compos
 }
 
 @Test func aDictationGoesThroughEveryStep() async {
-    let result = await composed("hallo Anna neue Zeile ich schicke dir das Angebot von sorvia an meine Mailadresse press enter")
+    let result = await composed("hallo Anna neue Zeile ich schicke dir das Angebot von sorvia an meine Mailadresse. Press enter.")
     #expect(result.passage.plain == "Hallo Anna,\nich schicke dir das Angebot von Zorvia an hallo@example.com.")
     #expect(result.pressesReturn)
     #expect(result.edits > 0)
@@ -169,8 +210,8 @@ private func composed(_ raw: String, app: String? = nil, _ change: (inout Compos
 }
 
 @Test func formattingCanBeSwitchedOff() async {
-    let result = await composed("eins neue Zeile zwei press enter") { $0.style.formats = false }
-    #expect(result.passage.plain == "Eins neue Zeile zwei press enter.")
+    let result = await composed("eins neue Zeile zwei. Press enter.") { $0.style.formats = false }
+    #expect(result.passage.plain == "Eins neue Zeile zwei. Press enter.")
     #expect(!result.pressesReturn)
 }
 
@@ -192,14 +233,14 @@ private func composed(_ raw: String, app: String? = nil, _ change: (inout Compos
 @Test func styleSettingsAreStoredAndForgiving() throws {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    #expect(StyleSettings.load(from: folder) == StyleSettings())
+    #expect(try StyleSettings.load(from: folder) == StyleSettings())
     var style = StyleSettings()
     style.tones[.work] = .excited
     style.rules[.email] = "Sieze immer."
     style.cleanup = .medium
     style.apps["com.example"] = .personal
     try style.save(to: folder)
-    #expect(StyleSettings.load(from: folder) == style)
+    #expect(try StyleSettings.load(from: folder) == style)
 }
 
 @Test func aTransformCanRunOnEverything() async {

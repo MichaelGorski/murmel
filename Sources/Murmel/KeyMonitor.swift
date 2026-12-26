@@ -16,9 +16,15 @@ import MurmelCore
     var isHandsFree: Bool { hotkey.state == .handsFree || hotkey.state == .ending }
     /// Keeps Esc while a text is being written.
     var needsEscape = false { didSet { setEscape(hotkey.state != .idle || needsEscape) } }
-    var key = DictationKey.rightOption
+    /// The key the user chose. Asked every time, so that a new one works at once.
+    var chosen: () -> DictationKey = { .rightOption }
+    private var key: DictationKey { chosen() }
+    /// Pressing a shortcut of Murmel does not move the cursor either.
+    var isOwnShortcut: (CGKeyCode, UInt64) -> Bool = { _, _ in false }
 
     private var hotkey = Hotkey()
+    /// Started by a shortcut, whose own keys come and go in any order.
+    private var isShortcut = false
     private var tap: CFMachPort?
     private let escape: HotkeyCenter?
     private(set) var hasEscape = false
@@ -55,6 +61,7 @@ import MurmelCore
     /// Forgets the running dictation, for example when it could not start.
     func reset() {
         hotkey = Hotkey()
+        isShortcut = false
         releaseCheck?.invalidate()
         setEscape(needsEscape)
     }
@@ -71,7 +78,7 @@ import MurmelCore
         case .flagsChanged:
             handle(.otherKey)
         case .keyDown:
-            lastInput = ProcessInfo.processInfo.systemUptime
+            if !isOwnShortcut(code, flags) { lastInput = ProcessInfo.processInfo.systemUptime }
             handle(Int(code) == kVK_Escape ? .escape : .otherKey)
         default:
             if !isOwnClick() { lastInput = ProcessInfo.processInfo.systemUptime }
@@ -81,11 +88,19 @@ import MurmelCore
     /// Also for the bar and for shortcuts, which start and end a dictation like the key does.
     func handle(_ event: Hotkey.Event) {
         if case .escape = event, hotkey.state == .idle { return needsEscape ? onEscape() : () }
+        if case .otherKey = event, isShortcut { return }
         let action = hotkey.handle(event, at: ProcessInfo.processInfo.systemUptime)
-        if case .down = event, action == .start { watchForLostRelease() }
+        if case .down = event, action == .start, !isShortcut { watchForLostRelease() }
         if case .holding = hotkey.state {} else { releaseCheck?.invalidate() }
+        if hotkey.state == .idle { isShortcut = false }
         setEscape(hotkey.state != .idle || needsEscape)
         if let action { onAction(action) }
+    }
+
+    /// A shortcut that is held or tapped like the key.
+    func handle(shortcut press: HotkeyCenter.Press) {
+        if hotkey.state == .idle, press == .down { isShortcut = true }
+        handle(press == .down ? .down : .up)
     }
 
     /// The release can get lost, for example while macOS shows a password field. Then recording would never end.

@@ -32,13 +32,13 @@ public struct WordList: Sendable {
         file = folder.appending(path: "dictionary.txt")
     }
 
-    public func entries() -> [WordEntry] { lines().compactMap(Self.entry) }
+    public func entries() throws -> [WordEntry] { try lines().compactMap(Self.entry) }
 
     /// Leaves out what is already there.
     public func add(_ entries: [WordEntry]) throws {
-        var known = Set(self.entries())
+        var known = Set(try self.entries())
         let new = entries.compactMap(\.cleaned).filter { known.insert($0).inserted }
-        if !new.isEmpty { try write(lines() + new.map(\.line)) }
+        if !new.isEmpty { try write(try lines() + new.map(\.line)) }
     }
 
     public func remove(_ entries: [WordEntry]) throws {
@@ -50,8 +50,10 @@ public struct WordList: Sendable {
         try write(lines().map { Self.entry($0) == old ? new.line : $0 })
     }
 
-    private func lines() -> [String] {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+    /// Throws when there is a file that cannot be read, so that nobody saves an empty list over it.
+    private func lines() throws -> [String] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw UnreadableFile(file) }
         var lines = text.split(separator: /\r?\n/, omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }
         return lines
@@ -90,7 +92,8 @@ public struct WordList: Sendable {
         }
         return text.replacingWords(matching: patterns) { match, isStart in
             guard let word = right[key(match)] else { return nil }
-            return isStart && match.first?.isUppercase == true ? word.prefix(1).uppercased() + word.dropFirst() : word
+            // "iPhone" and "macOS" stay as they are.
+            return isStart && match.first?.isUppercase == true && !word.contains(where: \.isUppercase) ? word.prefix(1).uppercased() + word.dropFirst() : word
         }
     }
 
@@ -126,6 +129,7 @@ extension String {
 /// Comma separated values as spreadsheets write them.
 enum Table {
     static func rows(_ text: String) -> [[String]] {
+        let separator = separator(of: text)
         var rows: [[String]] = [], row: [String] = [], cell = "", isQuoted = false
         var characters = Array(text.replacing("\u{FEFF}", with: "").replacing("\r\n", with: "\n"))[...]
         func close() {
@@ -138,7 +142,7 @@ enum Table {
                 characters.removeFirst()
                 cell += "\""
             case "\"" where isQuoted || cell.isEmpty: isQuoted.toggle()
-            case ",", ";", "\t": if isQuoted { cell.append(character) } else { close() }
+            case separator: if isQuoted { cell.append(character) } else { close() }
             case "\n" where !isQuoted:
                 close()
                 rows.append(row)
@@ -148,6 +152,14 @@ enum Table {
         }
         close()
         return (rows + [row]).filter { $0.contains { !$0.isEmpty } }
+    }
+
+    /// A German Excel writes semicolons, because the comma belongs to the numbers. The sign of most lines wins, so that an
+    /// address keeps its comma.
+    private static func separator(of text: String) -> Character {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.replacing(/"[^"]*"/, with: "") }
+        let counts = ["\t", ";", ","].map { sign in (sign: Character(sign), count: lines.count { $0.contains(sign) }) }
+        return counts.reduce(counts[0]) { $1.count > $0.count ? $1 : $0 }.sign
     }
 }
 

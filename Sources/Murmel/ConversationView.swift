@@ -57,8 +57,8 @@ struct ConversationView: View {
                         }
                         .padding(EdgeInsets(top: 8, leading: 18, bottom: 24, trailing: 18))
                     }
-                    .onChange(of: model.target, initial: true) { _, target in
-                        guard let target else { return }
+                    .onChange(of: model.jumps, initial: true) {
+                        guard let target = model.target else { return }
                         endSearch()
                         // A list that has just appeared has to know its rows first.
                         Task {

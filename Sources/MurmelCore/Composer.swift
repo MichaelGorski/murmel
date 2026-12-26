@@ -30,8 +30,8 @@ public struct Composer: Sendable {
     /// Everything the user set up, as it is in the files now.
     public init(folder: URL = Folders.library) {
         self.init(
-            words: WordList(folder: folder).entries(), snippets: (try? SnippetStore(folder: folder).all()) ?? [],
-            style: .load(from: folder))
+            words: (try? WordList(folder: folder).entries()) ?? [], snippets: (try? SnippetStore(folder: folder).all()) ?? [],
+            style: (try? .load(from: folder)) ?? StyleSettings())
     }
 
     /// True when the dictation also needs the large model.

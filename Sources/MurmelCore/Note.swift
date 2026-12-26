@@ -78,9 +78,9 @@ public struct NoteStore: Sendable {
     public func content(of note: Note) throws -> NSAttributedString { try Self.read(note.file) }
     public func content(of version: Version) throws -> NSAttributedString { try Self.read(version.file) }
 
-    /// Keeps what was there before, at most once in ten minutes.
-    public func save(_ content: NSAttributedString, to note: Note, now: Date = .now) throws {
-        try keepVersion(of: note, now: now, always: false)
+    /// Keeps what was there before, at most once in ten minutes, or always with `keepsOld`.
+    public func save(_ content: NSAttributedString, to note: Note, keepsOld: Bool = false, now: Date = .now) throws {
+        try keepVersion(of: note, now: now, always: keepsOld)
         try Self.write(content, to: note.file)
     }
 
@@ -107,8 +107,10 @@ public struct NoteStore: Sendable {
         if !always, let last = versions.first, now.timeIntervalSince(last.date) < Self.pause { return }
         guard let old = try? Self.read(note.file), old.length > 0 else { return }
         try FileManager.default.createDirectory(at: versionFolder(note), withIntermediateDirectories: true)
-        let target = versionFolder(note).appending(path: "\(Int(now.timeIntervalSince1970)).rtfd")
-        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        // Two versions of one second lie a second apart.
+        var second = Int(now.timeIntervalSince1970)
+        var target: URL { versionFolder(note).appending(path: "\(second).rtfd") }
+        while FileManager.default.fileExists(atPath: target.path) { second += 1 }
         try FileManager.default.copyItem(at: note.file, to: target)
         for version in versions.dropFirst(Self.versionLimit - 1) { try? FileManager.default.removeItem(at: version.file) }
     }

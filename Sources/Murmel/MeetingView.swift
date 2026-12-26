@@ -126,7 +126,7 @@ struct MeetingView: View {
             if let warning = info.warning { ProblemLabel(text: warning) }
             if let problem = info.failure ?? meetings.problems[meeting.folder] {
                 ProblemLabel(text: problem)
-                if recording == nil, !isWorking { Button("Try Again") { meetings.finishWork(on: meeting) }.buttonStyle(.soft) }
+                if recording == nil, !isWorking { Button("Try Again") { meetings.tryAgain(meeting) }.buttonStyle(.soft) }
             }
         }
         .padding(EdgeInsets(top: 28, leading: 32, bottom: 8, trailing: 24))

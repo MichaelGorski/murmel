@@ -116,7 +116,7 @@ private func sample(in library: URL) throws -> Meeting {
     try SoundFile.write([WaveFile.pcm(tone(3)), WaveFile.pcm(tone(3))], to: file)
     let meeting = try await Meeting.importSound(file, in: library.appending(path: "Meetings"))
     #expect(meeting.info?.title == "Kundengespräch Meier")
-    #expect(meeting.info?.source == "Kundengespräch Meier.m4a")
+    #expect(meeting.info?.source == "Kundengespräch Meier.m4a" && meeting.info?.failure == nil)
     #expect(abs((meeting.info?.seconds ?? 0) - 3) < 0.2)
     #expect(meeting.needsTranscript)
     let samples = WaveFile.samples(pcm: try Data(contentsOf: meeting.recording(.others)))
@@ -128,4 +128,17 @@ private func sample(in library: URL) throws -> Meeting {
     try Data("kein Ton".utf8).write(to: text)
     await #expect(throws: (any Error).self) { try await Meeting.importSound(text, in: library.appending(path: "Meetings")) }
     #expect(Meeting.all(in: library.appending(path: "Meetings")).count == 1)
+}
+
+@Test func aMeetingAfterACrashHasALength() throws {
+    let library = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let start = Date(timeIntervalSince1970: 1_800_000_000), meeting = try Meeting.create(MeetingInfo(title: "", start: start), in: library)
+    try Data(count: 2 * 16_000 * 90).write(to: meeting.recording(.me))
+    try Data(count: 2 * 16_000 * 60).write(to: meeting.recording(.others))
+    try meeting.update { $0.pauses = [.init(at: 10, seconds: 30)] }
+    try meeting.addMissingEnd()
+    #expect(meeting.info?.seconds == 90 && meeting.info?.end == start + 120)
+    try meeting.addMissingEnd()
+    #expect(meeting.info?.end == start + 120)
 }

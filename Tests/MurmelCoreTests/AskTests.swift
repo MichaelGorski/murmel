@@ -128,3 +128,13 @@ func aDateThatIsTheSubjectDoesNotLimitTheSearch(question: String) throws {
     #expect(pieces.last?.text.hasSuffix("Nummer 120 steht in dieser Notiz.") == true)
     #expect(Ask.excerpts(of: "  ", id: .note("a"), title: "", date: day).isEmpty)
 }
+
+@Test func aStrangeTimeDoesNotCrash() {
+    #expect(Ask.time(in: "Was war in den letzten 0 Tagen?") != nil)
+}
+
+@Test func aLongPieceDoesNotHideTheOthers() {
+    func excerpt(_ text: String) -> Ask.Excerpt { Ask.Excerpt(id: .note("a"), title: "", date: .distantPast, text: text) }
+    let long = excerpt(String(repeating: "Budget ", count: 3_000)), short = excerpt("Das Budget steht.")
+    #expect(Ask.rank([long, short], for: .init(words: ["budget"])) == [short])
+}

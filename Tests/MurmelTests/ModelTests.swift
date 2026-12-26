@@ -57,6 +57,10 @@ private let mail = DictationController.Target(pid: 1, name: "Mail", bundle: "com
     actions[0].run()
     actions[1].run()
     #expect(shown == 1 && page.undos == 1)
+    // In another app, ⌘Z would take back something else.
+    page.front = nil
+    actions[1].run()
+    #expect(page.undos == 1 && page.bar.content == .message("Go back to Mail and press ⌘Z"))
 }
 
 @MainActor @Test func aTransformSaysWhatIsMissing() async {
@@ -217,6 +221,9 @@ private func event(_ id: String, in seconds: TimeInterval, link: String? = nil) 
 
     model.open(source(.meeting(meeting.folder.lastPathComponent), 4))
     #expect(model.meetings.selection == model.meetings.entries[0].id && model.target == 4)
+    let jumps = model.jumps
+    model.open(source(.meeting(meeting.folder.lastPathComponent), 4))
+    #expect(model.jumps == jumps + 1)
     model.open(source(.dictation(dictation.date)))
     #expect(model.meetings.selection == nil && model.isSearching && model.search == "Der Testserver steht.")
     model.open(source(.note(note.id)))

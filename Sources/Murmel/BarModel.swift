@@ -20,6 +20,8 @@ import SwiftUI
     private(set) var actions: [Action] = []
     /// Loudness of the last moments, 0 to 1, newest last.
     private(set) var levels = [Float](repeating: 0, count: 18)
+    /// While the microphone is on, nothing else may take the place of its sign and its buttons.
+    var isRecording = false
     var isHandsFree = false
     var isPaused = false
     /// Seconds recorded so far.
@@ -36,6 +38,7 @@ import SwiftUI
 
     /// `delay` keeps the bar quiet when the key was only pressed to type a character such as "@".
     func show(_ content: Content, after delay: Duration = .zero) {
+        if case .recording = content {} else if isRecording { return }
         pending?.cancel()
         pending = nil
         guard delay > .zero else { return set(content) }
@@ -47,6 +50,7 @@ import SwiftUI
 
     /// Goes away by itself, but not while the pointer is on it.
     func tell(_ text: String, actions: [Action] = [], for time: Duration = .seconds(4)) {
+        guard !isRecording else { return }
         pending?.cancel()
         set(.message(text))
         self.actions = actions.map { action in
@@ -63,6 +67,7 @@ import SwiftUI
     }
 
     func rest() {
+        guard !isRecording else { return }
         pending?.cancel()
         set(.resting)
     }

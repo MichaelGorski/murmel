@@ -153,7 +153,7 @@ private struct DropTarget: ViewModifier {
     @MainActor static var pasteboard: () -> NSPasteboard = { NSPasteboard(name: .drag) }
 
     func body(content: Content) -> some View {
-        content.onDrop(of: [.murmelEntry, .fileURL, .url, .image], isTargeted: $isTargeted) { providers in
+        content.onDrop(of: [.murmelEntry, .fileURL, .url, .image, .audio, .movie], isTargeted: $isTargeted) { providers in
             let entries = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.murmelEntry.identifier) }
             for entry in entries {
                 _ = entry.loadTransferable(type: DraggedEntry.self) { result in
@@ -177,7 +177,11 @@ private struct DropTarget: ViewModifier {
             promise.receivePromisedFiles(atDestination: folder, operationQueue: .main) { file, error in
                 MainActor.assumeIsolated {
                     action(error == nil ? [.file(file)] : [])
-                    try? FileManager.default.removeItem(at: file)
+                    // An import reads the file only in a moment.
+                    Task {
+                        try? await Task.sleep(for: .seconds(600))
+                        try? FileManager.default.removeItem(at: file)
+                    }
                 }
             }
         }

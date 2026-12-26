@@ -116,6 +116,8 @@ private struct TransformEditor: View {
                 ShortcutField(model: model, action: .transform(transform.id))
             }
         }
+        // Cancelled: the keys are free again.
+        .onDisappear { if model.language.transform(transform.id) == nil { try? model.language.set(nil, for: .transform(transform.id)) } }
     }
 }
 

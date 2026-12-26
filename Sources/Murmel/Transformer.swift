@@ -49,7 +49,10 @@ import MurmelCore
                     tools.copy(Passage(new))
                     return bar.tell("Copied. Press ⌘V", actions: [showChanges])
                 }
-                bar.tell(transform.name + " done", actions: [showChanges, .init(title: "Undo") { [tools] in tools.undo() }], for: .seconds(6))
+                bar.tell(transform.name + " done", actions: [showChanges, .init(title: "Undo") { [bar, tools] in
+                    // ⌘Z in another app would take back something else.
+                    if tools.front() == target { tools.undo() } else { bar.tell("Go back to \(target?.name ?? "the app") and press ⌘Z") }
+                }], for: .seconds(6))
             } catch is CancellationError {
                 bar.rest()
             } catch { bar.tell(error.localizedDescription) }

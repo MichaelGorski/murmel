@@ -27,9 +27,11 @@ public struct Dictation: Codable, Sendable, Identifiable, Equatable {
     /// How many words Murmel changed.
     public var edits: Int?
     public var state: State?
+    /// `raw` is what the user asked for, and `text` is what the model wrote.
+    public var isCommand: Bool?
 
     public init(
-        date: Date, app: String?, bundle: String? = nil, raw: String, text: String, seconds: Double? = nil, edits: Int? = nil, state: State? = nil
+        date: Date, app: String?, bundle: String? = nil, raw: String, text: String, seconds: Double? = nil, edits: Int? = nil, state: State? = nil, isCommand: Bool? = nil
     ) {
         // The file keeps whole seconds, and the date is also what a project knows a dictation by.
         self.date = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
@@ -40,9 +42,11 @@ public struct Dictation: Codable, Sendable, Identifiable, Equatable {
         self.seconds = seconds
         self.edits = edits
         self.state = state
+        self.isCommand = isCommand
     }
 
-    public var wordCount: Int { text.split(whereSeparator: \.isWhitespace).count }
+    /// How many words the user spoke.
+    public var wordCount: Int { (isCommand == true ? raw : text).split(whereSeparator: \.isWhitespace).count }
 }
 
 /// All dictations, one JSON object per line. A later line for the same moment replaces the earlier one.
@@ -59,9 +63,9 @@ public struct DictationLog: Sendable {
     }
 
     /// Newest first. A damaged line, for example after a power cut, is skipped.
-    public func all() -> [Dictation] {
+    public func all() throws -> [Dictation] {
         var found: [Date: Dictation] = [:]
-        for line in lines() {
+        for line in try lines() {
             if let dictation = Self.read(line) { found[dictation.date] = dictation }
         }
         return found.values.sorted { $0.date > $1.date }
@@ -69,7 +73,7 @@ public struct DictationLog: Sendable {
 
     /// Takes every line of this dictation out of the file. All other lines stay exactly as they are.
     public func remove(_ date: Date) throws {
-        let kept = lines().filter { Self.read($0)?.date != date }
+        let kept = try lines().filter { Self.read($0)?.date != date }
         try Data(kept.joined(separator: Data("\n".utf8)) + (kept.isEmpty ? Data() : Data("\n".utf8))).write(to: file, options: .atomic)
     }
 
@@ -77,7 +81,11 @@ public struct DictationLog: Sendable {
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
     }
 
-    private func lines() -> [Data] { ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n")) }
+    private func lines() throws -> [Data] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        guard let data = try? Data(contentsOf: file) else { throw UnreadableFile(file) }
+        return data.split(separator: UInt8(ascii: "\n"))
+    }
     private static func read(_ line: Data) -> Dictation? { try? JSON.decoder.decode(Dictation.self, from: line) }
 }
 
@@ -111,7 +119,30 @@ public struct DictationSounds: Sendable {
     }
 }
 
+/// There is a file, but it cannot be read: a typing mistake, or iCloud has it and there is no connection. It is never
+/// replaced, because nobody has seen what is in it.
+public struct UnreadableFile: LocalizedError {
+    let name: String
+    init(_ file: URL) { name = file.lastPathComponent }
+    public var errorDescription: String? {
+        "The file “\(name)” in Documents/Murmel cannot be read. Murmel leaves it as it is and saves nothing there until it is corrected or moved away."
+    }
+}
+
 enum JSON {
+    /// Nil when there is no file.
+    static func load<Value: Decodable>(_ type: Value.Type, from file: URL) throws -> Value? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do { return try decoder.decode(type, from: Data(contentsOf: file)) } catch { throw UnreadableFile(file) }
+    }
+
+    /// Replaces only a file that can be read as `type`.
+    static func save<Value: Decodable>(_ value: some Encodable, over type: Value.Type, to file: URL) throws {
+        _ = try load(type, from: file)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try self.file.encode(value).write(to: file, options: .atomic)
+    }
+
     /// Adds one line. If the last one was cut off, for example by a full disk, the new one still starts on its own line.
     static func add(_ value: some Encodable, to file: URL) throws {
         if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }

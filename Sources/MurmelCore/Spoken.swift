@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Signs, lines and lists that somebody says instead of typing them. Works on the words alone, without a model, so the
 /// same words always give the same result.
@@ -14,29 +15,37 @@ public struct Spoken: Sendable, Equatable {
     private static let articles: Set = [
         "der", "die", "das", "dem", "den", "des", "ein", "eine", "einen", "einem", "einer", "eines", "kein", "keine", "keinen", "dieser", "diese",
         "dieses", "diesen", "diesem", "jeder", "jede", "jedes", "jeden", "mein", "meine", "meinen", "dein", "deine", "deinen", "sein", "seinen", "am", "im", "zum", "vom",
-        "beim", "letzte", "letzten", "nächsten", "ersten", "zweiten", "dritten",
-        "the", "a", "an", "this", "that", "another", "each", "every", "one", "no", "my", "your", "first", "last", "second", "trial",
+        "beim", "letzte", "letzten", "nächsten", "ersten", "zweiten", "dritten", "unser", "unsere", "unseren", "unserem", "unserer", "euer", "eure", "euren",
+        "the", "a", "an", "this", "that", "another", "each", "every", "one", "no", "my", "your", "first", "last", "second", "trial", "our", "their", "its",
     ]
     private static let digits: Set = [
         "null", "eins", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "nummer",
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "number",
+    ]
+    /// "Um zu speichern, drück Enter."
+    private static let conditions: Set = [
+        "wenn", "sobald", "falls", "nachdem", "bevor", "um", "zum", "dann", "danach", "if", "when", "once", "after", "before", "to", "then", "as", "next",
     ]
     private static func isNumber(_ word: String) -> Bool { digits.contains(word.lowercased()) || word.contains(where: \.isNumber) }
 
     public init(_ raw: String) {
         var rest = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let match = rest.firstMatch(of: /(?i)^(.*\S)\s+(?:press enter|hit enter|enter drücken|drücke? enter)[.!]?$/) {
-            let before = String(match.1), last = WordErrors.words(before).last ?? ""
-            let needsIt: Set = ["musst", "muss", "müssen", "sollst", "soll", "kannst", "kann", "to", "must", "should", "you", "and", "und", "then", "dann", "or", "oder", "bitte"]
-            if before.last.map({ ".!?,;".contains($0) }) == true || !needsIt.contains(last) {
+            // A message that was sent cannot be taken back, two words too many can. So the command has to stand apart, and
+            // "Wenn du fertig bist, drück Enter" is about the key.
+            let before = String(match.1), sentence = WordErrors.words(before.dropLast().split(whereSeparator: { ".!?…".contains($0) }).last.map(String.init) ?? "")
+            let isApart = before.last.map { ".!?…".contains($0) } == true
+                || (before.last.map { ",;:".contains($0) } == true && !Self.conditions.contains(sentence.first ?? "") && !sentence.contains { ["wenn", "sobald", "when", "once"].contains($0) })
+            if isApart {
                 pressesReturn = true
-                rest = before.last.map { ",;".contains($0) } == true ? String(before.dropLast()) : before
+                rest = before.last.map { ",;:".contains($0) } == true ? String(before.dropLast()) : before
             }
         }
         var part = ""
         while let match = rest.firstMatch(of: /(?i)(?:^|\s+)(neuer absatz|neuen absatz|new paragraph|neue zeile|nächste zeile|zeilenumbruch|new line|next line|line break)(?=[\s,.;:!?]|$)[,.;:]?\s*/) {
             let before = String(rest[..<match.range.lowerBound]), after = String(rest[match.range.upperBound...])
-            let isThing = Self.articles.contains(WordErrors.words(part + before).last ?? "") && !(before.last.map { ".,;:!?".contains($0) } ?? false)
+            // "our new line of products" is about a line even without a comma.
+            let isThing = Self.isThing(after: part + before, isGerman: match.1.lowercased().contains(/absatz|zeile/)) || after.hasPrefix("of ")
             if isThing || (part + before).trimmingCharacters(in: .whitespaces).isEmpty || after.isEmpty {
                 part += String(rest[..<match.range.upperBound])
             } else {
@@ -53,6 +62,46 @@ public struct Spoken: Sendable, Equatable {
     private static func trimmed(_ text: String) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.last.map { ",;".contains($0) } == true ? String(text.dropLast()) : text
+    }
+
+    /// "the comma", "ein sehr guter Punkt", "our brand new line": the words in front say that the next one is a thing and
+    /// not a command.
+    private static func isThing(after before: String, isGerman: Bool, isAlsoAWord: Bool = false) -> Bool {
+        // Only the words of the same clause.
+        let clause = before.split(omittingEmptySubsequences: false, whereSeparator: { ".,;:!?".contains($0) }).last.map(String.init) ?? ""
+        let words = clause.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let last = words.last else { return false }
+        if articles.contains(last.lowercased()) || ["brand", "ganz", "völlig", "komplett", "whole"].contains(last) { return true }
+        // "Is that right question mark": further away, "that" is no article.
+        let place = words.lastIndex { articles.contains($0.lowercased()) && !["that", "this"].contains($0.lowercased()) }.flatMap { words.count - $0 <= 3 ? $0 : nil }
+        // "Guter Punkt." has no article.
+        guard place != nil || (isGerman && isAlsoAWord && words.count <= 2 && last.hasSuffix("er")) else { return false }
+        let between = place.map { words[($0 + 1)...] } ?? words[...]
+        guard place == nil || between.allSatisfy({ $0.first?.isLowercase == true }) else { return false }
+        if isGerman {
+            // Only a form such as "guter" describes the next word; "gut" and "gekauft" do not.
+            let ending = ["er", "es", "e"].contains(where: last.hasSuffix)
+                || (["en", "em"].contains(where: last.hasSuffix) && between.count == 1 && place.map { "nm".contains(words[$0].lowercased().last!) } == true)
+            guard ending, !adverbs.contains(last.lowercased()) else { return false }
+        } else if isAlsoAWord, between.count == 1 {
+            return true  // "our notice period"
+        }
+        return areDescriptions(between.count, atTheEndOf: words, isGerman: isGerman)
+    }
+
+    /// These only look like "guter".
+    private static let adverbs: Set = [
+        "heute", "immer", "wieder", "leider", "später", "weiter", "alles", "selber", "besser", "gerne", "lange", "bitte", "danke", "vorher", "nachher", "hinterher",
+        "bisher", "daher", "hier", "über", "unter", "aber", "oder", "eher", "früher", "näher", "sicher", "super", "lieber", "heiter", "mehrere", "viele", "alle",
+    ]
+
+    private static func areDescriptions(_ count: Int, atTheEndOf words: [String], isGerman: Bool) -> Bool {
+        let text = words.suffix(8).joined(separator: " ") + (isGerman ? " Punkt" : " sign"), tagger = NLTagger(tagSchemes: [.lexicalClass])
+        tagger.string = text
+        tagger.setLanguage(isGerman ? .german : .english, range: text.startIndex..<text.endIndex)
+        let tags = tagger.tags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass, options: [.omitWhitespace, .omitPunctuation]).map(\.0)
+        let described = tags.dropLast().suffix(count)
+        return described.count == count && described.last == .adjective && described.allSatisfy { $0 == .adjective || $0 == .adverb }
     }
 
     // MARK: Signs
@@ -73,6 +122,10 @@ public struct Spoken: Sendable, Equatable {
         ("bindestrich", .joining("-"), false), ("hyphen", .joining("-"), false),
     ]
 
+    private static let englishSigns: Set = [
+        "question mark", "exclamation mark", "exclamation point", "semicolon", "colon", "comma", "full stop", "period", "open parenthesis", "close parenthesis", "hyphen",
+    ]
+
     /// Writes "Hallo Komma Anna" as "Hallo, Anna".
     public static func signs(in raw: String) -> String {
         let names = signs.map(\.name).joined(separator: "|")
@@ -84,10 +137,10 @@ public struct Spoken: Sendable, Equatable {
             guard let (_, sign, isAlsoAWord) = signs.first(where: { $0.name == name }) else { continue }
             let before = result + text.substring(with: NSRange(location: end, length: match.range.location - end))
             let after = text.substring(from: match.range.location + match.range.length)
-            let words = before.split(whereSeparator: \.isWhitespace).suffix(2).map(String.init), next = after.split(whereSeparator: \.isWhitespace).first.map(String.init)
-            guard let last = words.last, !articles.contains(last.lowercased()) else { continue }
-            // "ein wichtiger Punkt": the article stands before the adjective.
-            if words.count == 2, articles.contains(words[0].lowercased()), last.first?.isLowercase == true, isAlsoAWord { continue }
+            let next = after.split(whereSeparator: \.isWhitespace).first.map(String.init)
+            guard let last = before.split(whereSeparator: \.isWhitespace).last.map(String.init),
+                !isThing(after: before, isGerman: !englishSigns.contains(name), isAlsoAWord: isAlsoAWord) else { continue }
+            if name == "colon", next?.lowercased().hasPrefix("cancer") == true { continue }
             if isNumber(last), next.map(isNumber) == true { continue }  // "drei Komma fünf"
             if isAlsoAWord, let next, next.first?.isUppercase != true || isNumber(next) { continue }
 

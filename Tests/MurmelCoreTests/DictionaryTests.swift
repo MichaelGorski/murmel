@@ -24,7 +24,7 @@ func replacementsAreWholeWords(text: String, expected: String) {
     let list = WordList(folder: folder)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data("# Namen\nZorvia\nbtw -> by the way\nMfG → Mit freundlichen Grüßen\n".utf8).write(to: list.file)
-    #expect(list.entries() == [
+    #expect(try list.entries() == [
         WordEntry(word: "Zorvia"), WordEntry(wrong: "btw", word: "by the way"), WordEntry(wrong: "MfG", word: "Mit freundlichen Grüßen"),
     ])
     try list.replace(WordEntry(word: "Zorvia"), with: WordEntry(word: "Zorvia GmbH"))
@@ -39,11 +39,24 @@ func replacementsAreWholeWords(text: String, expected: String) {
 }
 
 @Test func tablesAreImported() {
-    let table = "\u{FEFF}Zorvia\r\nbtw,by the way\n\"Müller, Söhne\"\n\"sagt \"\"hallo\"\"\";gruß\n\n,\nZorvia\n"
+    let table = "\u{FEFF}Zorvia\r\nbtw,by the way\n\"Müller, Söhne\"\n\"sagt \"\"hallo\"\"\",gruß\n\n,\nZorvia\n"
     #expect(WordList.parse(table: table) == [
         WordEntry(word: "Zorvia"), WordEntry(wrong: "btw", word: "by the way"), WordEntry(word: "Müller, Söhne"),
         WordEntry(wrong: "sagt \"hallo\"", word: "gruß"),
     ])
+}
+
+/// A German Excel separates with semicolons, other programs with tabs.
+@Test func aCommaInACellIsNotTheEndOfIt() {
+    #expect(Snippet.parse(table: "Adresse;Hauptstraße 1, 10115 Berlin\nGruß;Viele Grüße, Anna").map(\.text) == ["Hauptstraße 1, 10115 Berlin", "Viele Grüße, Anna"])
+    #expect(WordList.parse(table: "Müller, Meier;Müller-Meier") == [WordEntry(wrong: "Müller, Meier", word: "Müller-Meier")])
+    #expect(Snippet.parse(table: "Adresse\tHauptstraße 1; Hof, Berlin").map(\.text) == ["Hauptstraße 1; Hof, Berlin"])
+    #expect(Snippet.parse(table: "a,eins\nb,\"zwei; drei\"\nc,vier; fünf\nd,sechs").map(\.text) == ["eins", "zwei; drei", "vier; fünf", "sechs"])
+}
+
+@Test func aNameKeepsItsSmallFirstLetter() {
+    let words = [WordEntry(wrong: "eifon", word: "iPhone"), WordEntry(wrong: "btw", word: "by the way")]
+    #expect(WordList.replace(in: "Eifon ist da. Btw, eifon.", with: words) == "iPhone ist da. By the way, iPhone.")
 }
 
 @Test func correctionsTeachNewNames() {

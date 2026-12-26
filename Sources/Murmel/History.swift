@@ -32,7 +32,13 @@ import os
 
     func load() async {
         let (log, files) = (log, files)
-        (dictations, sounds) = await Task.detached { (log.all(), files.all()) }.value
+        sounds = await Task.detached { files.all() }.value
+        do {
+            let found = try await Task.detached { try log.all() }.value, known = Set(found.map(\.date))
+            // Murmel ended before the text was written. The sound can still become one.
+            let lost = sounds.subtracting(known).map { Dictation(date: $0, app: nil, raw: "", text: "", state: .failed) }
+            dictations = (found + lost).sorted { $0.date > $1.date }
+        } catch { report(error) }
     }
 
     /// Without the ones that were cancelled or failed and cannot be brought back any more.
@@ -70,13 +76,11 @@ import os
     func keepNow(_ samples: [Float], for date: Date) { perform { try files.save(samples, for: date) } }
 
     /// Ordinary sounds stay as long as the user wants, the ones without a text always for two weeks: they are the only copy.
-    func clean(keeping days: Int, now: Date = .now) {
+    func old(keeping days: Int, now: Date = .now) -> [Date] {
         let unwritten = Set(dictations.filter { $0.state != nil }.map(\.date))
-        for date in sounds {
-            let limit = unwritten.contains(date) ? 14 : days
-            if now.timeIntervalSince(date) > Double(limit) * 86_400 { removeSound(date) }
-        }
+        return sounds.filter { now.timeIntervalSince($0) > Double(unwritten.contains($0) ? 14 : days) * 86_400 }
     }
+    func clean(keeping days: Int, now: Date = .now) { for date in old(keeping: days, now: now) { removeSound(date) } }
 
     func removeSound(_ date: Date) {
         if playing == date { stop() }

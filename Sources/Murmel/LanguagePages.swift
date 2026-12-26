@@ -343,7 +343,7 @@ private struct CleanupStyle: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Spoken signs and lists").font(.system(size: 14, weight: .semibold))
-                    Text("“Neue Zeile”, “new paragraph”, “Komma”, “erstens … zweitens …”, and “press enter” at the end to send a message.")
+                    Text("“Neue Zeile”, “new paragraph”, “Komma”, “erstens … zweitens …”, and, after a short pause, “press enter” to send a message.")
                         .font(.system(size: 12.5)).foregroundStyle(.secondary)
                 }
                 Spacer()

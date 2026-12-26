@@ -5,9 +5,9 @@ import SwiftUI
 struct ShortcutField: View {
     let model: AppModel
     let action: ShortcutAction
-    @State private var isListening = false
     @State private var problem: String?
     @State private var monitor: Any?
+    private var isListening: Bool { model.recordedShortcut == action }
 
     var body: some View {
         let combo = model.language.shortcuts[action]
@@ -32,12 +32,14 @@ struct ShortcutField: View {
                 Text(text).font(.system(size: 11.5)).foregroundStyle(Theme.orange)
             }
         }
+        // Another field was clicked: this one gives the keyboard back.
+        .onChange(of: isListening) { if !isListening { release() } }
         .onDisappear(perform: stop)
     }
 
     private func listen() {
         problem = nil
-        isListening = true
+        model.recordedShortcut = action
         model.pauseShortcuts(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             MainActor.assumeIsolated { take(event) }
@@ -57,10 +59,14 @@ struct ShortcutField: View {
 
     private func stop() {
         guard isListening else { return }
-        isListening = false
+        model.recordedShortcut = nil
+        release()
+        model.pauseShortcuts(false)
+    }
+
+    private func release() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        model.pauseShortcuts(false)
     }
 }
 

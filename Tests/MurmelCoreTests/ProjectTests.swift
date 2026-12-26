@@ -80,7 +80,7 @@ private let meeting = EntryID.meeting("2026-12-25 23-20 App/Design"), dictation 
     defer { try? FileManager.default.removeItem(at: folder) }
     let dictation = Dictation(date: Date(timeIntervalSince1970: 1_797_930_000.75), app: nil, raw: "a", text: "a")
     try DictationLog(folder: folder).add(dictation)
-    #expect(DictationLog(folder: folder).all().first?.id == dictation.id)
+    #expect(try DictationLog(folder: folder).all().first?.id == dictation.id)
 }
 
 @Test func whatHappensInTheFinderDoesNoHarm() throws {

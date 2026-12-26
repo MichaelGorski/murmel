@@ -80,6 +80,8 @@ import os
     @ObservationIgnored private var tracks: [(writer: TrackWriter, captions: LiveCaptions, stream: AsyncStream<Piece>.Continuation, task: Task<Void, Never>)] = []
     /// One meeting after the other, because the models need most of the memory.
     @ObservationIgnored private var lastJob: Task<Void, Never>?
+    /// The language of a new summary that was asked for and has not been written yet.
+    @ObservationIgnored private var unwritten: [URL: String?] = [:]
 
     private typealias Piece = (samples: [Float], offset: TimeInterval)
     private let log = Logger(subsystem: "Murmel", category: "meeting")
@@ -92,7 +94,12 @@ import os
     // MARK: Library
 
     func load() async {
-        entries = await Task.detached { [library] in Meeting.all(in: library).compactMap(Entry.load) }.value
+        entries = await Task.detached { [library, running = recording?.meeting] in
+            Meeting.all(in: library).compactMap { meeting in
+                if meeting != running { try? meeting.addMissingEnd() }
+                return Entry.load(meeting)
+            }
+        }.value
         // After a crash: whatever is missing is made now. What failed before waits for the user.
         for entry in entries where entry.meeting.isUnfinished && entry.info.failure == nil && entry.meeting != recording?.meeting {
             finishWork(on: entry.meeting)
@@ -384,7 +391,16 @@ import os
     /// Writes another version, for example after the notes or names changed. The earlier ones stay. Without a `language`,
     /// the summary has the one that was spoken.
     func summarizeAgain(_ meeting: Meeting, language: String? = nil) {
-        work(on: meeting) { try await MeetingProcessor.summarize(meeting, language: language, progress: $0) }
+        unwritten[meeting.folder] = .some(language)
+        work(on: meeting) { progress in
+            try await MeetingProcessor.summarize(meeting, language: language, progress: progress)
+            await MainActor.run { _ = self.unwritten.removeValue(forKey: meeting.folder) }
+        }
+    }
+
+    /// After a failure: the same once more.
+    func tryAgain(_ meeting: Meeting) {
+        if let language = unwritten[meeting.folder] { summarizeAgain(meeting, language: language) } else { finishWork(on: meeting) }
     }
 
     private func work(

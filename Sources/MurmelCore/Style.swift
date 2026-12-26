@@ -57,13 +57,20 @@ public enum Tone: String, Codable, Sendable, CaseIterable {
         case .excited:
             var sentences: [String] = []
             text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { _, _, range, _ in sentences.append(String(text[range])) }
-            for index in sentences.indices where index == sentences.count - 1 || WordErrors.words(sentences[index]).count <= 3 {
+            for index in sentences.indices where index == sentences.count - 1 || Self.isShortSentence(sentences[index], before: sentences[index + 1]) {
                 let sentence = sentences[index], end = sentence.lastIndex { !$0.isWhitespace }
                 guard let end, sentence[end] == ".", !sentence[..<end].hasSuffix(".") else { continue }
                 sentences[index].replaceSubrange(end...end, with: "!")
             }
             return sentences.joined()
         }
+    }
+
+    /// "Danke." and "Alles klar.", but not "Hallo Dr." or "3.", which macOS takes for sentences too.
+    private static func isShortSentence(_ sentence: String, before next: String) -> Bool {
+        let words = WordErrors.words(sentence)
+        guard words.count <= 3, let last = words.last, next.first?.isUppercase == true, !last.contains(where: \.isNumber) else { return false }
+        return last.count >= 4 || ["ja", "nein", "gut", "ok", "yes", "no", "hi", "hey", "yay", "top"].contains(last)
     }
 
     /// A message of up to ten sentences ends without a full stop.
@@ -103,12 +110,11 @@ public struct StyleSettings: Codable, Sendable, Equatable {
 
     private static func file(_ folder: URL) -> URL { folder.appending(path: "styles.json") }
 
-    public static func load(from folder: URL = Folders.library) -> StyleSettings {
-        (try? JSON.decoder.decode(StyleSettings.self, from: Data(contentsOf: file(folder)))) ?? StyleSettings()
+    public static func load(from folder: URL = Folders.library) throws -> StyleSettings {
+        try JSON.load(StyleSettings.self, from: file(folder)) ?? StyleSettings()
     }
 
     public func save(to folder: URL = Folders.library) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try JSON.file.encode(self).write(to: Self.file(folder), options: .atomic)
+        try JSON.save(self, over: StyleSettings.self, to: Self.file(folder))
     }
 }

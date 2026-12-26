@@ -13,23 +13,34 @@ import os
     /// Called when a key does something else than before.
     @ObservationIgnored var onShortcuts: () -> Void = {}
     @ObservationIgnored private let library: URL
+    /// Files that were already complained about.
+    @ObservationIgnored private var reported: Set<String> = []
 
     init(library: URL = Folders.library) {
         self.library = library
         load()
+        // A transform that was never saved, because Murmel ended while it was being made, must not keep its keys.
+        guard problem == nil else { return }
+        for case .transform(let id) in shortcuts.all.keys where transform(id) == nil { try? shortcuts.set(nil, for: .transform(id)) }
     }
 
     /// Also after a visit to another app, because the files can be edited anywhere.
     func load() {
-        words = WordList(folder: library).entries()
-        style = .load(from: library)
-        perform { snippets = try SnippetStore(folder: library).all() }
-        perform { transforms = try Transform.all(in: library) }
-        let shortcuts = Shortcuts.load(from: library)
-        if shortcuts != self.shortcuts {
+        read { words = try WordList(folder: library).entries() }
+        read { style = try .load(from: library) }
+        read { snippets = try SnippetStore(folder: library).all() }
+        read { transforms = try Transform.all(in: library) }
+        read {
+            let shortcuts = try Shortcuts.load(from: library)
+            guard shortcuts != self.shortcuts else { return }
             self.shortcuts = shortcuts
             onShortcuts()
         }
+    }
+
+    /// Keeps what is known when a file cannot be read, and says so once.
+    private func read(_ work: () throws -> Void) {
+        do { try work() } catch { if reported.insert(error.localizedDescription).inserted { problem = error.localizedDescription } }
     }
 
     // MARK: Words
@@ -91,6 +102,8 @@ import os
         perform {
             try Transform.save(all, in: library)
             transforms = all
+            // The keys of a new one work from now on.
+            onShortcuts()
         }
     }
 

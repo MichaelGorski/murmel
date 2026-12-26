@@ -15,7 +15,18 @@ public struct Passage: Sendable, Equatable {
         var plain = "", html = "", isFormatted = false, rest = markup[...]
         let pattern = /\*\*(?<bold>[^*\s](?:[^*]*[^*\s])?)\*\*|\*(?<italic>[^*\s](?:[^*]*[^*\s])?)\*|\[(?<text>[^\]\n]+)\]\((?<address>[^()\s]+)\)/
         while let match = rest.firstMatch(of: pattern) {
-            let before = String(rest[..<match.range.lowerBound])
+            // "5*3*2" is a calculation.
+            func isPartOfAWord(_ index: String.Index?) -> Bool { index.map { markup[$0].isLetter || markup[$0].isNumber } ?? false }
+            let start = match.range.lowerBound, end = match.range.upperBound
+            if match.text == nil, isPartOfAWord(start > markup.startIndex ? markup.index(before: start) : nil) || isPartOfAWord(end < markup.endIndex ? end : nil) {
+                // The whole sign: the second star of "**" does not start anything new.
+                let sign = rest[..<(rest[start...].firstIndex { $0 != "*" } ?? end)]
+                plain += sign
+                html += Self.escaped(String(sign))
+                rest = rest[sign.endIndex...]
+                continue
+            }
+            let before = String(rest[..<start])
             plain += before
             html += Self.escaped(before)
             if let bold = match.bold {
@@ -105,14 +116,10 @@ public struct ListStore<Item: Codable & Sendable>: Sendable {
     public init(_ name: String, folder: URL = Folders.library) { file = folder.appending(path: name) }
 
     public func all() throws -> [Item] {
-        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-        return try JSON.decoder.decode([Item].self, from: Data(contentsOf: file))
+        try JSON.load([Item].self, from: file) ?? []
     }
 
-    public func save(_ items: [Item]) throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSON.file.encode(items).write(to: file, options: .atomic)
-    }
+    public func save(_ items: [Item]) throws { try JSON.save(items, over: [Item].self, to: file) }
 }
 
 public typealias SnippetStore = ListStore<Snippet>

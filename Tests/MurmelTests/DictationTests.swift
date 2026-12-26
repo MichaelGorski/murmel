@@ -276,6 +276,11 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     desk.speak()
     await desk.done()
     #expect(desk.inserted.map(\.plain) == ["Bin gleich da."] && desk.returns == 1)
+    // The next one is a new message and starts without a space.
+    desk.heard = ["Bis später."]
+    desk.speak()
+    await desk.done()
+    #expect(desk.inserted.last?.plain == "Bis später.")
 }
 
 @MainActor @Test func aPauseIsNotRecorded() async {
@@ -336,6 +341,7 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     await desk.done()
     #expect(desk.asked == ["Mach das kürzer.|Ein langer Text."] && desk.inserted.map(\.plain) == ["Kürzer."])
     #expect(desk.history.dictations[0].raw == "Mach das kürzer." && desk.history.dictations[0].text == "Kürzer.")
+    #expect(desk.history.dictations[0].isCommand == true && desk.history.dictations[0].wordCount == 3)
 }
 
 @MainActor @Test func aCancelledCommandIsNotADictation() async {
@@ -345,6 +351,57 @@ private let speech = [Float](repeating: 0.1, count: 16_000)
     desk.dictation.cancel()
     await until { desk.bar.content == .message("Cancelled") }
     #expect(desk.history.dictations.isEmpty && desk.history.sounds.isEmpty)
+}
+
+@MainActor @Test func aMessageNeverHidesARunningRecording() async {
+    let desk = Desk()
+    desk.speak()
+    await desk.done()
+    desk.dictation.toggle()
+    desk.hear()
+    // For example a transform that was started before, or ⌃⌥C.
+    desk.bar.tell("Polish done")
+    desk.bar.show(.working("Polish"))
+    desk.bar.rest()
+    desk.dictation.copyLast()
+    #expect(desk.bar.content == .recording(isCommand: false) && desk.copied.count == 1)
+    desk.dictation.toggle()
+    await desk.done()
+    #expect(desk.bar.content == .resting && desk.inserted.count == 2)
+}
+
+@MainActor @Test func theBarWorksUntilTheLastTextIsWritten() async {
+    let desk = Desk()
+    desk.isSlow = true
+    desk.speak()
+    desk.speak()
+    desk.isSlow = false
+    await until { desk.inserted.count == 1 }
+    desk.isSlow = true
+    await until { desk.dictation.waiting == 1 }
+    #expect(desk.bar.content == .working("Writing"))
+    desk.isSlow = false
+    await desk.done()
+    #expect(desk.bar.content == .resting)
+}
+
+@MainActor @Test func theLastDictationIsKnownAfterANewStart() async {
+    let desk = Desk()
+    desk.history.add(Dictation(date: Date(timeIntervalSince1970: 10), app: nil, raw: "a", text: "Von gestern."))
+    desk.history.add(Dictation(date: Date(timeIntervalSince1970: 20), app: nil, raw: "", text: "", state: .cancelled))
+    desk.dictation.pasteLast()
+    await until { desk.inserted.map(\.plain) == ["Von gestern."] }
+}
+
+@MainActor @Test func aRetryWithoutWordsKeepsTheOldEntry() async {
+    let desk = Desk()
+    desk.isBroken = true
+    desk.speak()
+    await desk.done()
+    desk.isBroken = false
+    desk.heard = [""]
+    await desk.history.retry(desk.history.dictations[0])
+    #expect(desk.history.dictations.map(\.state) == [.failed] && desk.history.problem == "No words recognised")
 }
 
 @MainActor @Test func theLastDictationCanBePastedAndCopied() async {

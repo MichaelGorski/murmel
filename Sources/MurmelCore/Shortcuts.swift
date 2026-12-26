@@ -101,18 +101,17 @@ public struct Shortcuts: Sendable, Equatable {
 
     private static func file(_ folder: URL) -> URL { folder.appending(path: "shortcuts.json") }
 
-    public static func load(from folder: URL = Folders.library) -> Shortcuts {
+    public static func load(from folder: URL = Folders.library) throws -> Shortcuts {
         var shortcuts = Shortcuts()
-        guard let saved = try? JSON.decoder.decode([String: KeyCombo?].self, from: Data(contentsOf: file(folder))) else { return shortcuts }
+        guard let saved = try JSON.load([String: KeyCombo?].self, from: file(folder)) else { return shortcuts }
         for (text, combo) in saved { if let action = ShortcutAction(text) { shortcuts.all[action] = combo } }
         return shortcuts
     }
 
     /// Also writes the ones without keys, so that they do not come back as a default.
     public func save(to folder: URL = Folders.library) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let actions = Set(all.keys).union(Shortcuts().all.keys)
         let saved = Dictionary(uniqueKeysWithValues: actions.map { ($0.text, all[$0]) })
-        try JSON.file.encode(saved).write(to: Self.file(folder), options: .atomic)
+        try JSON.save(saved, over: [String: KeyCombo?].self, to: Self.file(folder))
     }
 }

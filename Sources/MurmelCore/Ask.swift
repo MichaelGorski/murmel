@@ -70,8 +70,7 @@ public enum Ask {
         func excerpt(_ text: String, turn: Int? = nil) -> Excerpt { Excerpt(id: id, title: info.title, date: info.start, turn: turn, text: text) }
         var result: [Excerpt] = []
         if let summary = meeting.summary { result.append(excerpt(summary.text(transcript, title: info.title).plain)) }
-        let notes = meeting.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !notes.isEmpty { result.append(excerpt(notes)) }
+        result += excerpts(of: meeting.notes, id: id, title: info.title, date: info.start)
         var open: (turn: Int, text: String)?
         for turn in transcript.turns {
             let line = "\(transcript.label(turn.speaker)): \(turn.text)"
@@ -127,10 +126,12 @@ public enum Ask {
 
     private static func shortened(_ excerpts: [Excerpt], to limit: Int) -> [Excerpt] {
         var used = 0
-        return Array(excerpts.prefix { excerpt in
+        return excerpts.filter { excerpt in
+            // One that is too long must not keep out the ones behind it.
+            guard used + excerpt.text.count + 60 <= limit else { return false }
             used += excerpt.text.count + 60
-            return used <= limit
-        })
+            return true
+        }
     }
 
     /// "budgets" belongs to "budget", and "buchungsfunktion" to "buchung".
@@ -213,7 +214,7 @@ public enum Ask {
         if has("(?:diesen|diesem) monat|this month") != nil { return whole(.month, 0) }
         if let found = has("(?:letzten|vergangenen|last|past) (\\p{L}+|\\d{1,3}) (tagen?|days|wochen|weeks)"), found.count == 2 {
             if let count = Int(found[0]) ?? counts.firstIndex(where: { $0.contains(String(found[0])) }).map({ $0 + 2 }) {
-                return days(1 - count * (found[1].hasPrefix("w") ? 7 : 1), 0)
+                return days(1 - max(1, count) * (found[1].hasPrefix("w") ? 7 : 1), 0)
             }
         }
         for (index, names) in months.enumerated() {

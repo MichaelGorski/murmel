@@ -63,8 +63,10 @@ import os
     @ObservationIgnored private var lastInsertion: (app: pid_t, time: TimeInterval)?
     @ObservationIgnored private var lastSpeech: TimeInterval = 0
     @ObservationIgnored private var startsCommand = false
-    /// What the next "Undo", "Paste last" and "Copy last" are about.
-    private(set) var last: Passage?
+    @ObservationIgnored private var lastPassage: Passage?
+    /// What "Paste last" and "Copy last" are about, also after a new start.
+    private var last: Passage? { lastPassage ?? history.dictations.first { $0.state == nil }.map { Passage($0.text) } }
+    private struct NoWords: LocalizedError { var errorDescription: String? { "No words recognised" } }
     /// Less than this was a slip of the finger.
     private static let shortest: TimeInterval = 0.5
 
@@ -75,10 +77,11 @@ import os
         self.tools = tools
         keys.onAction = { [weak self] in self?.perform($0) }
         keys.onEscape = { [weak self] in self?.cancelWork() }
-        last = history.dictations.first { $0.state == nil }.map { Passage($0.text) }
         history.write = { [weak self] samples, old in
             guard let self else { return old }
-            return try await self.write(samples, date: old.date, target: Target(pid: 0, name: old.app, bundle: old.bundle)).dictation
+            let new = try await self.write(samples, date: old.date, target: Target(pid: 0, name: old.app, bundle: old.bundle)).dictation
+            guard !new.raw.isEmpty else { throw NoWords() }
+            return new
         }
     }
 
@@ -92,13 +95,9 @@ import os
 
     /// Editing by voice: hold the shortcut or tap it, like the dictation key.
     func command(_ press: HotkeyCenter.Press) {
-        switch press {
-        case .down:
-            startsCommand = current == nil
-            keys.handle(.down)
-            startsCommand = false
-        case .up: keys.handle(.up)
-        }
+        startsCommand = press == .down && current == nil
+        keys.handle(shortcut: press)
+        startsCommand = false
     }
 
     func togglePause() {
@@ -159,6 +158,7 @@ import os
             return bar.tell(error.localizedDescription)
         }
         history.stop()
+        bar.isRecording = true
         tools.play(.start)
         unmute = tools.mute()
         lastSpeech = ProcessInfo.processInfo.systemUptime
@@ -196,6 +196,7 @@ import os
         current = nil
         unmute?()
         unmute = nil
+        bar.isRecording = false
         bar.isPaused = false
         let tail = tools.tail
         Task {
@@ -221,9 +222,7 @@ import os
     private func cancelled(_ take: Take, _ target: Target?) async {
         let samples = take.samples.withLock { $0 }
         guard Self.isWorthKeeping(samples) else { return }
-        if !isRecording {
-            bar.tell("Cancelled", actions: [.init(title: "Undo") { [weak self] in self?.work(on: take, target) }], for: .seconds(6))
-        }
+        bar.tell("Cancelled", actions: [.init(title: "Undo") { [weak self] in self?.work(on: take, target) }], for: .seconds(6))
         guard !take.isCommand else { return }
         await history.keep(samples, for: take.date)
         // The user may have pressed Undo already.
@@ -260,6 +259,7 @@ import os
             else if take.isCommand { await runCommand(take, target) }
             else { await dictate(take, target) }
             jobs.removeAll { $0.task == job }
+            if let next = jobs.first, bar.content == .resting { bar.show(.working(next.take.isCommand ? "Editing" : "Writing")) }
             keys.needsEscape = isWorking
         }
         jobs.append((take, job))
@@ -271,14 +271,14 @@ import os
         guard isWorking else { return }
         for job in jobs { job.task.cancel() }
         tools.play(.cancel)
-        rest()
+        bar.rest()
     }
 
     /// `target` was in front when the user stopped speaking.
     private func dictate(_ take: Take, _ target: Target?) async {
         let samples = take.samples.withLock { $0 }
         // The sound of the start can be on the recording.
-        guard Loudness.containsSpeech(Array(samples.dropFirst(SpeechEngine.sampleRate / 6))) else { return rest() }
+        guard Loudness.containsSpeech(Array(samples.dropFirst(SpeechEngine.sampleRate / 6))) else { return bar.rest() }
         let keepsSound = tools.soundDays() > 0
         async let kept: Void = keepsSound ? history.keep(samples, for: take.date) : ()
         do {
@@ -289,7 +289,7 @@ import os
                 // A cough is not worth a message, a sentence is.
                 guard take.seconds > 3 else {
                     history.removeSound(take.date)
-                    return rest()
+                    return bar.rest()
                 }
                 return await failed(take, target, "No words recognised")
             }
@@ -301,6 +301,8 @@ import os
                 // The app has to take the text first.
                 try? await Task.sleep(for: .milliseconds(120))
                 tools.pressReturn()
+                // The next text belongs to a new message.
+                lastInsertion = nil
             }
         } catch is CancellationError {
             await kept
@@ -318,9 +320,7 @@ import os
             await history.keep(samples, for: take.date)
             history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: "", text: "", seconds: take.seconds, state: .failed))
         }
-        if !isRecording {
-            bar.tell(reason, actions: [.init(title: "Try Again") { [weak self] in self?.work(on: take, self?.tools.front()) }], for: .seconds(8))
-        }
+        bar.tell(reason, actions: [.init(title: "Try Again") { [weak self] in self?.work(on: take, self?.tools.front()) }], for: .seconds(8))
     }
 
     /// The same for a new dictation and for one that is written again.
@@ -337,11 +337,11 @@ import os
     private func runCommand(_ take: Take, _ target: Target?) async {
         do {
             let spoken = try await tools.transcribe(take.samples.withLock { $0 }).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !spoken.isEmpty else { return rest() }
+            guard !spoken.isEmpty else { return bar.rest() }
             let selection = await tools.selection()
             let text = try await tools.command(spoken, selection)
             try Task.checkCancellation()
-            history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: spoken, text: text, seconds: take.seconds))
+            history.add(Dictation(date: take.date, app: target?.name, bundle: target?.bundle, raw: spoken, text: text, seconds: take.seconds, isCommand: true))
             await insert(Passage(text), into: target, continues: false)
         } catch is CancellationError {
             await cancelled(take, target)
@@ -351,23 +351,19 @@ import os
     }
 
     private func insert(_ passage: Passage, into target: Target?, continues: Bool = true) async {
-        last = passage
+        lastPassage = passage
         // Working on a long text takes a moment. If the user is somewhere else by then, the text must not land there.
         guard let target, tools.front() == target else {
             tools.copy(passage)
-            if !isRecording { bar.tell("Copied. Press ⌘V") }
-            return
+            return bar.tell("Copied. Press ⌘V")
         }
         var inserted = passage
         if continues, self.continues(in: target) {
             inserted.plain = " " + passage.plain
             inserted.html = passage.html.map { "&nbsp;" + $0 }
         }
-        guard await tools.insert(inserted) else {
-            if !isRecording { bar.tell("Copied. Press ⌘V") }
-            return
-        }
-        rest()
+        guard await tools.insert(inserted) else { return bar.tell("Copied. Press ⌘V") }
+        bar.rest()
         lastInsertion = (target.pid, ProcessInfo.processInfo.systemUptime)
     }
 
@@ -375,10 +371,4 @@ import os
     private func continues(in target: Target) -> Bool {
         guard let lastInsertion, lastInsertion.app == target.pid else { return false }
         return keys.lastInput < lastInsertion.time && ProcessInfo.processInfo.systemUptime - lastInsertion.time < 120
-    }
-
-    /// The next dictation may already be running.
-    private func rest() {
-        if !isRecording { bar.rest() }
-    }
-}
+    }}

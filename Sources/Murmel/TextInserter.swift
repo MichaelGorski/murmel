@@ -56,6 +56,7 @@ import MurmelCore
     /// The selected text of the app in front; nil when nothing is selected or macOS does not allow it.
     static func selection() async -> String? {
         guard CGPreflightPostEventAccess() else { return nil }
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, isWaiting = waiting != nil
         let previous = previous(), before = NSPasteboard.general.changeCount
         press(key("c") ?? kVK_ANSI_C, .maskCommand)
         for _ in 0..<20 {
@@ -63,9 +64,17 @@ import MurmelCore
             guard NSPasteboard.general.changeCount != before else { continue }
             let text = NSPasteboard.general.string(forType: .string)
             if let previous { restore(previous) }
-            return text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
+            return text.flatMap { isSelection($0, in: app) ? $0 : nil }
         }
+        // Nothing was copied, so the dictation before is still in the place of what the user had copied.
+        if isWaiting, let previous { restore(previous) }
         return nil
+    }
+
+    /// Code editors copy the whole line when nothing is selected.
+    static func isSelection(_ text: String, in app: String?) -> Bool {
+        if AppGroup.of(app) == .code, text.hasSuffix("\n"), text.count(where: \.isNewline) == 1 { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     static func pressReturn() { press(kVK_Return, []) }

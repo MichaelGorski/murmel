@@ -5,6 +5,8 @@ import os
 /// All notes of the user.
 @MainActor @Observable final class Notes {
     private(set) var all: [Note] = []
+    /// Notes that have a window of their own. Only one place at a time writes a note.
+    var inWindows: Set<Note.ID> = []
     var problem: String?
     @ObservationIgnored let store: NoteStore
 
@@ -27,11 +29,12 @@ import os
         return note
     }
 
-    func save(_ content: NSAttributedString, to note: Note) {
+    /// `keepsOld` when the file changed since it was read. Returns false when nothing was saved.
+    @discardableResult func save(_ content: NSAttributedString, to note: Note, keepsOld: Bool = false) -> Bool {
+        defer { load() }
         // Somebody may have thrown it away while the last words were being saved.
-        guard FileManager.default.fileExists(atPath: note.file.path) else { return load() }
-        perform { try store.save(content, to: note) }
-        load()
+        guard FileManager.default.fileExists(atPath: note.file.path) else { return true }
+        return perform { try store.save(content, to: note, keepsOld: keepsOld) }
     }
 
     func pin(_ note: Note) { perform { try store.pin(note, !note.isPinned) }; load() }
@@ -48,10 +51,14 @@ import os
         }
     }
 
-    private func perform(_ work: () throws -> Void) {
-        do { try work() } catch {
+    @discardableResult private func perform(_ work: () throws -> Void) -> Bool {
+        do {
+            try work()
+            return true
+        } catch {
             problem = error.localizedDescription
             Logger(subsystem: "Murmel", category: "notes").error("\(error.localizedDescription)")
+            return false
         }
     }
 }

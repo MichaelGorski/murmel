@@ -8,7 +8,7 @@ private let rightOption = CGKeyCode(kVK_RightOption), space = CGKeyCode(kVK_Spac
 
 @MainActor private func monitor(_ key: DictationKey = .rightOption) -> (KeyMonitor, () -> [Hotkey.Action]) {
     let monitor = KeyMonitor(escape: nil)
-    monitor.key = key
+    monitor.chosen = { key }
     var actions: [Hotkey.Action] = []
     monitor.onAction = { actions.append($0) }
     return (monitor, { actions })
@@ -63,6 +63,64 @@ private let rightOption = CGKeyCode(kVK_RightOption), space = CGKeyCode(kVK_Spac
     #expect(!monitor.hasEscape)
 }
 
+@MainActor @Test func aNewKeyWorksAtOnce() {
+    let monitor = KeyMonitor(escape: nil)
+    var key = DictationKey.rightOption, count = 0
+    monitor.chosen = { key }
+    monitor.onAction = { _ in count += 1 }
+    key = .rightCommand
+    monitor.received(.flagsChanged, code: rightOption, flags: DictationKey.rightOption.mask)
+    #expect(count == 0)
+    monitor.received(.flagsChanged, code: DictationKey.rightCommand.code, flags: DictationKey.rightCommand.mask)
+    #expect(count == 1)
+}
+
+/// ⌃⌥E: the keys of the shortcut come up in any order, and a held key repeats itself.
+@MainActor @Test func theKeysOfAShortcutDoNotDisturbIt() {
+    let (monitor, actions) = monitor()
+    let e = CGKeyCode(kVK_ANSI_E), control = CGKeyCode(kVK_Control)
+    monitor.handle(shortcut: .down)
+    monitor.received(.keyDown, code: e, flags: 0)
+    monitor.received(.flagsChanged, code: control, flags: 0)
+    monitor.handle(shortcut: .up)
+    monitor.received(.flagsChanged, code: CGKeyCode(kVK_Option), flags: 0)
+    #expect(actions() == [.start] && monitor.isHandsFree)
+    monitor.handle(shortcut: .down)
+    monitor.received(.flagsChanged, code: control, flags: 0)
+    monitor.handle(shortcut: .up)
+    #expect(actions() == [.start, .finish])
+    // The dictation key itself still knows "@".
+    monitor.received(.flagsChanged, code: rightOption, flags: DictationKey.rightOption.mask)
+    monitor.received(.keyDown, code: CGKeyCode(kVK_ANSI_L), flags: DictationKey.rightOption.mask)
+    #expect(actions() == [.start, .finish, .start, .discard])
+}
+
+@MainActor @Test func anOwnShortcutDoesNotMoveTheCursor() {
+    let (monitor, _) = monitor()
+    monitor.isOwnShortcut = { code, _ in code == CGKeyCode(kVK_ANSI_D) }
+    monitor.received(.keyDown, code: CGKeyCode(kVK_ANSI_D), flags: 0)
+    #expect(monitor.lastInput == 0)
+    monitor.received(.keyDown, code: CGKeyCode(kVK_ANSI_E), flags: 0)
+    #expect(monitor.lastInput > 0)
+}
+
+@MainActor @Test func theModelKnowsItsOwnKeys() throws {
+    let library = temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let model = AppModel(library: library, preferences: testPreferences()), keys = model.dictation.keys
+    let flags = CGEventFlags([.maskControl, .maskAlternate]).rawValue
+    #expect(keys.isOwnShortcut(CGKeyCode(kVK_ANSI_D), flags) && !keys.isOwnShortcut(CGKeyCode(kVK_ANSI_D), 0) && !keys.isOwnShortcut(CGKeyCode(kVK_ANSI_K), flags))
+    model.preferences.dictationKey = .function
+    #expect(keys.chosen() == .function)
+}
+
+@MainActor @Test func aWholeLineOfCodeIsNoSelection() {
+    let code = "com.microsoft.VSCode"
+    #expect(!TextInserter.isSelection("let a = 1\n", in: code) && TextInserter.isSelection("let a = 1", in: code))
+    #expect(TextInserter.isSelection("let a = 1\nlet b = 2\n", in: code) && TextInserter.isSelection("Ein Satz.\n", in: "com.apple.mail"))
+    #expect(!TextInserter.isSelection(" \n", in: nil))
+}
+
 @MainActor @Test func typingAndClickingMoveTheCursorButTheBarDoesNot() {
     let (monitor, _) = monitor()
     monitor.isOwnClick = { true }
@@ -106,7 +164,7 @@ private let rightOption = CGKeyCode(kVK_RightOption), space = CGKeyCode(kVK_Spac
     #expect(problem(try press(kVK_ANSI_D, "d", [.control, .option])) == "Already used for “Speak hands-free”")
     #expect(problem(try press(kVK_ANSI_1, "1", [.control, .option])) == "Already used for “Polish”")
     #expect(problem(try press(kVK_ANSI_K, "k", [.control, .option])) == nil)
-    #expect(Shortcuts.load(from: library)[.note]?.key == "K")
+    #expect(try Shortcuts.load(from: library)[.note]?.key == "K")
 }
 
 @Test func theLetterOfAShortcutIsFoundOnTheKeyboard() async {

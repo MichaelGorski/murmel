@@ -227,6 +227,14 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         }
     }
 
+    /// After a crash nobody wrote down when the meeting ended, but the tracks say how long it was.
+    public func addMissingEnd() throws {
+        guard let info, info.end == nil else { return }
+        let bytes = Track.allCases.compactMap { (try? FileManager.default.attributesOfItem(atPath: recording($0).path))?[.size] as? Int }.max() ?? 0
+        let recorded = max(Double(bytes / 2) / Double(SpeechEngine.sampleRate), (transcript?.turns ?? liveTurns).map(\.end).max() ?? 0)
+        try update { $0.end = $0.start.addingTimeInterval(recorded + ($0.pauses ?? []).reduce(0) { $0 + $1.seconds }) }
+    }
+
     /// Adds guesses for speakers who have neither a name nor a guess yet, and returns the transcript as it is now.
     func add(guesses: [Speaker]) throws -> Transcript? {
         try Self.changes.withLock { _ in

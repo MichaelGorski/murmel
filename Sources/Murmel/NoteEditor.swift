@@ -36,6 +36,8 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var notes: Notes?
     @ObservationIgnored private var isChanged = false
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// The state of the file that is shown here. TextEdit or another window can change it.
+    @ObservationIgnored private var seen: Date?
     /// Pictures are made smaller than this; a photo of 12 megapixels has no place in a note.
     static let longestSide: CGFloat = 1_920
 
@@ -76,6 +78,7 @@ import UniformTypeIdentifiers
     func open(_ note: Note, in notes: Notes) {
         self.note = note
         self.notes = notes
+        seen = changeDate
         let content: NSAttributedString
         do { content = try notes.store.content(of: note) } catch {
             // An empty page over a note that cannot be read would be saved over it.
@@ -97,8 +100,18 @@ import UniformTypeIdentifiers
     func save() {
         saving?.cancel()
         guard isChanged, let note, let notes, let storage = view.textStorage else { return }
+        // What does not work now, for example on a full disk, is tried again with the next change and when the window closes.
+        guard notes.save(NSAttributedString(attributedString: storage), to: note, keepsOld: changeDate != seen) else { return }
         isChanged = false
-        notes.save(NSAttributedString(attributedString: storage), to: note)
+        seen = changeDate
+    }
+
+    private var changeDate: Date? { note.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0.file.path))?[.modificationDate] as? Date } }
+
+    /// Shows what another app wrote into the file in the meantime.
+    func refresh() {
+        guard !isChanged, let note, let notes, changeDate != seen, changeDate != nil else { return }
+        open(note, in: notes)
     }
 
     func textDidChange(_ notification: Notification) {

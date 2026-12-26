@@ -57,7 +57,7 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
 
 @MainActor @Test func aCorrectionTeachesNewWords() async throws {
     try await inLibrary { library in
-        let model = AppModel(library: library, preferences: Preferences(UserDefaults(suiteName: "murmel-test-\(UUID())")!))
+        let model = AppModel(library: library, preferences: testPreferences())
         let old = entry(day(0), "Wir nutzen Gosti dafür.")
         model.history.add(old)
         #expect(model.correct(old, to: "Wir nutzen Ghostty dafür.") == [WordEntry(wrong: "Gosti", word: "Ghostty")])
@@ -106,7 +106,67 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     }
 }
 
+/// The sound was saved, but Murmel ended before there was a text.
+@MainActor @Test func aSoundWithoutAnEntryCanStillBeWritten() async throws {
+    try await inLibrary { library in
+        let first = History(library: library)
+        first.add(entry(day(1)))
+        for date in [day(0), day(1)] { await first.keep(sound, for: date) }
+        let later = History(library: library)
+        await later.load()
+        #expect(later.visible.map(\.date) == [day(1), day(0)] && later.visible.map(\.state) == [nil, .failed])
+        later.write = { _, old in entry(old.date, "Da ist es.") }
+        await later.retry(later.dictations[1])
+        #expect(later.dictations.map(\.text) == ["Ja.", "Da ist es."])
+    }
+}
+
+@MainActor @Test func aShorterTimeSaysWhatItWouldDelete() async throws {
+    try await inLibrary { library in
+        let history = History(library: library)
+        for days in [0, -1, -5] as [Double] { history.add(entry(day(days))) }
+        for dictation in history.dictations { await history.keep(sound, for: dictation.date) }
+        #expect(history.old(keeping: 14, now: day(0)).isEmpty && history.old(keeping: 3, now: day(0)) == [day(-5)] && history.old(keeping: 0, now: day(0) + 1).count == 3)
+        #expect(history.sounds.count == 3)
+    }
+}
+
 // MARK: Language
+
+/// Learned words are added without a click, so this must never cost the user the whole list.
+@MainActor @Test func aDamagedListStaysAsItIs() async throws {
+    try await inLibrary { library in
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        let words = "Müller\nBörse\n".data(using: .isoLatin1)!, snippets = Data("[{\"trigger\"".utf8)
+        try words.write(to: library.appending(path: "dictionary.txt"))
+        try snippets.write(to: library.appending(path: "snippets.json"))
+        let language = Language(library: library)
+        #expect(language.problem?.contains("snippets.json") == true)
+        language.problem = nil
+        language.load()
+        // Said once, and not at every visit.
+        #expect(language.problem == nil)
+        language.add([WordEntry(word: "Neu")])
+        language.save(Snippet(trigger: "a", text: "b"))
+        #expect(language.problem?.contains("snippets.json") == true && language.snippets.isEmpty)
+        #expect(try Data(contentsOf: library.appending(path: "dictionary.txt")) == words)
+        #expect(try Data(contentsOf: library.appending(path: "snippets.json")) == snippets)
+    }
+}
+
+@MainActor @Test func theKeysOfANewTransformWorkAtOnce() async throws {
+    try await inLibrary { library in
+        let language = Language(library: library), own = Transform(name: "Reim", detail: "", prompt: "Make it rhyme."), combo = KeyCombo(code: 40, modifiers: [.control, .option], key: "K")
+        try language.set(combo, for: .transform(own.id))
+        var count = 0
+        language.onShortcuts = { count += 1 }
+        language.save(own)
+        #expect(count == 1)
+        // One that was never saved gives its keys back at the next start.
+        try language.set(KeyCombo(code: 37, modifiers: [.control, .option], key: "L"), for: .transform(UUID()))
+        #expect(Language(library: library).shortcuts.all.values.map(\.key).sorted() == (Shortcuts().all.values.map(\.key) + ["K"]).sorted())
+    }
+}
 
 @MainActor @Test func whatTheUserSetsUpSurvivesARestart() async throws {
     try await inLibrary { library in
@@ -186,6 +246,15 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
 
 // MARK: Notes
 
+@MainActor @Test func aNoteIsWrittenInOnePlaceOnly() async throws {
+    try await inLibrary { library in
+        let model = AppModel(library: library, preferences: testPreferences())
+        model.newNote(with: "Einkauf")
+        let note = try #require(model.notes.all.first)
+        #expect(model.notes.inWindows == [note.id] && model.noteRequest == note.id)
+    }
+}
+
 @MainActor @Test func aNoteThatIsGoneIsNotWrittenAgain() async throws {
     try await inLibrary { library in
         let notes = Notes(library: library), note = try #require(notes.create(with: "Einkauf"))
@@ -194,3 +263,6 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
         #expect(notes.all.isEmpty && notes.problem == nil)
     }
 }
+
+/// Settings that no other test and no real app shares.
+@MainActor func testPreferences() -> Preferences { Preferences(UserDefaults(suiteName: "murmel-test-\(UUID())")!) }
