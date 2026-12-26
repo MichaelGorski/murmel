@@ -94,6 +94,25 @@ public struct MeetingInfo: Codable, Sendable, Equatable {
     public var warning: String?
     /// Why the work after the meeting stopped. It is then repeated only when the user asks for it.
     public var failure: String?
+    /// The name of the sound file this meeting was made from.
+    public var source: String?
+    public var pauses: [Pause]?
+
+    /// `at` counts the recorded seconds before the pause.
+    public struct Pause: Codable, Sendable, Equatable {
+        public let at: TimeInterval
+        public let seconds: TimeInterval
+
+        public init(at: TimeInterval, seconds: TimeInterval) {
+            self.at = at
+            self.seconds = seconds
+        }
+    }
+
+    /// How long was recorded; nil while the meeting runs.
+    public var seconds: TimeInterval? {
+        end.map { max(0, $0.timeIntervalSince(start) - (pauses ?? []).reduce(0) { $0 + $1.seconds }) }
+    }
 
     public init(title: String, start: Date, end: Date? = nil, app: String? = nil, attendees: [String] = []) {
         self.title = title
@@ -106,7 +125,7 @@ public struct MeetingInfo: Codable, Sendable, Equatable {
 
 /// One meeting is one folder of plain files:
 /// `meeting.json`, `notes.md`, `live.jsonl` (written while people speak), `transcript.json` and `transcript.md`,
-/// `summaries/1.json`, `2.json`, … (every version is kept), `summary.md` (the newest), `audio.m4a`.
+/// `summaries/1.json`, `2.json`, … (every version is kept), `summary.md` (the newest), `audio.m4a`, `Pictures/`.
 public struct Meeting: Sendable, Identifiable, Hashable {
     public let folder: URL
     public var id: URL { folder }
@@ -184,15 +203,17 @@ public struct Meeting: Sendable, Identifiable, Hashable {
         try JSON.add(turn, to: file("live.jsonl"))
     }
 
-    private var summaryNumbers: [Int] {
+    /// Every version, the oldest first.
+    public var summaryVersions: [Int] {
         ((try? FileManager.default.contentsOfDirectory(atPath: file("summaries").path)) ?? [])
             .compactMap { Int($0.replacing(".json", with: "")) }.sorted()
     }
-    public var summary: Summary? { summaryNumbers.last.flatMap { read("summaries/\($0).json") } }
+    public var summary: Summary? { summaryVersions.last.flatMap(summary(version:)) }
+    public func summary(version: Int) -> Summary? { read("summaries/\(version).json") }
     /// Adds a version. Earlier ones stay.
     public func add(_ summary: Summary, transcript: Transcript) throws {
         try FileManager.default.createDirectory(at: file("summaries"), withIntermediateDirectories: true)
-        try write(summary, to: "summaries/\((summaryNumbers.last ?? 0) + 1).json")
+        try write(summary, to: "summaries/\((summaryVersions.last ?? 0) + 1).json")
         try saveSummaryText(summary, transcript: transcript)
     }
     /// The window and the work after a meeting change the same files. Each change reads, changes and writes in one go.
@@ -255,6 +276,73 @@ public struct Meeting: Sendable, Identifiable, Hashable {
                 try book.save(to: library)
             }
         }
+    }
+
+    // MARK: Corrections
+
+    /// What was heard, before the first correction.
+    private static let original = "transcript.original.json"
+    public var isTranscriptEdited: Bool { FileManager.default.fileExists(atPath: file(Self.original).path) }
+
+    /// Changes one line of the transcript, or takes it out without a text.
+    public func edit(turn id: Int, text: String?) throws {
+        try Self.changes.withLock { _ in
+            guard var transcript, let index = transcript.turns.firstIndex(where: { $0.id == id }) else { return }
+            if !isTranscriptEdited { try write(transcript, to: Self.original) }
+            let old = transcript.turns[index]
+            let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if text.isEmpty { transcript.turns.remove(at: index) }
+            else { transcript.turns[index] = Turn(id: old.id, speaker: old.speaker, start: old.start, end: old.end, text: text) }
+            try save(transcript)
+        }
+    }
+
+    /// Brings back every line as it was heard. Names stay.
+    public func restoreTranscript() throws {
+        try Self.changes.withLock { _ in
+            guard var original: Transcript = read(Self.original) else { return }
+            if let transcript { original.speakers = transcript.speakers }
+            try save(original)
+            try FileManager.default.removeItem(at: file(Self.original))
+        }
+    }
+
+    // MARK: Pictures
+
+    public struct Picture: Sendable, Identifiable, Hashable {
+        public let file: URL
+        /// Seconds since the start, for a picture that was taken during the meeting.
+        public let time: TimeInterval?
+        public var id: URL { file }
+    }
+
+    private var pictureFolder: URL { folder.appending(path: "Pictures", directoryHint: .isDirectory) }
+
+    /// In the order they were taken; the others after them.
+    public var pictures: [Picture] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: pictureFolder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        return files.map { file in
+            let match = file.lastPathComponent.prefixMatch(of: /Picture (\d+)-(\d\d)-(\d\d)/)
+            let time = match.flatMap { match in
+                Int(match.1).flatMap { hours in Int(match.2).flatMap { minutes in Int(match.3).map { TimeInterval(hours * 3600 + minutes * 60 + $0) } } }
+            }
+            return Picture(file: URL(filePath: file.path), time: time)
+        }
+        .sorted { ($0.time ?? .infinity, $0.file.lastPathComponent) < ($1.time ?? .infinity, $1.file.lastPathComponent) }
+    }
+
+    /// `ending` is the type of the file, for example "png".
+    public func add(picture data: Data, ending: String, at time: TimeInterval) throws {
+        let seconds = Int(max(0, time))
+        let name = String(format: "Picture %d-%02d-%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        try FileManager.default.createDirectory(at: pictureFolder, withIntermediateDirectories: true)
+        try data.write(to: ProjectStore.free(pictureFolder.appending(path: "\(name).\(ending)")), options: .atomic)
+    }
+
+    /// Copies a picture the user already has.
+    public func add(picture file: URL) throws {
+        try FileManager.default.createDirectory(at: pictureFolder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: file, to: ProjectStore.free(pictureFolder.appending(path: file.lastPathComponent)))
     }
 
     /// Writes `summary.md` again, for example after a speaker got a name.

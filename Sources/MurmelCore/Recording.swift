@@ -6,23 +6,25 @@ import Synchronization
 public final class TrackWriter: Sendable {
     private struct State {
         let handle: FileHandle
+        var start: TimeInterval
         var count = 0
     }
     private let state: Mutex<State>
-    private let start: TimeInterval
 
     /// `start` is the host time in seconds at which the meeting began.
     public init(_ file: URL, start: TimeInterval) throws {
         try Data().write(to: file)
-        state = Mutex(State(handle: try FileHandle(forWritingTo: file)))
-        self.start = start
+        state = Mutex(State(handle: try FileHandle(forWritingTo: file), start: start))
     }
+
+    /// Cuts a pause out: what comes next follows right after what was there before.
+    public func skip(_ seconds: TimeInterval) { state.withLock { $0.start += seconds } }
 
     /// Returns the seconds since the start at which these samples begin.
     @discardableResult public func append(_ samples: [Float], at time: TimeInterval) throws -> TimeInterval {
         try state.withLock { state in
             let rate = Double(SpeechEngine.sampleRate)
-            let missing = Int((time - start) * rate) - state.count
+            let missing = Int((time - state.start) * rate) - state.count
             if missing > SpeechEngine.sampleRate / 10 {
                 // In pieces, because a pause can be long.
                 for offset in stride(from: 0, to: missing, by: 1 << 20) {

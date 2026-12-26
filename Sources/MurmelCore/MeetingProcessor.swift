@@ -73,7 +73,9 @@ public enum MeetingProcessor {
     }
 
     /// Finds names and writes the summary. `model` is loaded only for this.
-    public static func summarize(_ meeting: Meeting, model: URL = TextEngine.summaryModel, progress: Progress) async throws {
+    public static func summarize(
+        _ meeting: Meeting, language: String? = nil, model: URL = TextEngine.summaryModel, progress: Progress
+    ) async throws {
         guard let transcript = meeting.transcript, let info = meeting.info, !transcript.turns.isEmpty else { return }
         progress(.summary)
         // About three letters per token, and room for the answer.
@@ -83,7 +85,7 @@ public enum MeetingProcessor {
         let guesses = (try? await Summarizer.nameSpeakers(transcript, on: engine)) ?? []
         try Task.checkCancellation()
         let basis = try meeting.add(guesses: guesses) ?? transcript
-        let summary = try await Summarizer.summarize(basis, info: info, notes: meeting.notes, on: engine)
+        let summary = try await Summarizer.summarize(basis, info: info, notes: meeting.notes, language: language, on: engine)
         try meeting.add(summary, writtenFrom: basis)
     }
 

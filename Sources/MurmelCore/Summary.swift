@@ -76,6 +76,27 @@ public struct Summary: Codable, Sendable, Equatable {
         return result
     }
 
+    /// Changes one point where `sections` shows it. An empty text takes it out.
+    public mutating func setText(_ text: String, section: Int, item: Int) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        func change(_ points: inout [Point]) {
+            guard points.indices.contains(item) else { return }
+            // Whoever changes a point has read it, so nothing in it is doubtful any more.
+            if text.isEmpty { points.remove(at: item) } else { points[item] = Point(text: text, turns: points[item].turns) }
+        }
+        switch section {
+        case 0: change(&decisions)
+        case 1:
+            guard tasks.indices.contains(item) else { return }
+            if text.isEmpty { tasks.remove(at: item) } else { tasks[item].point = Point(text: text, turns: tasks[item].point.turns) }
+        case 2: change(&questions)
+        default:
+            guard topics.indices.contains(section - 3) else { return }
+            change(&topics[section - 3].points)
+            if topics[section - 3].points.isEmpty { topics.remove(at: section - 3) }
+        }
+    }
+
     /// The headings follow the language of the summary.
     public var isGerman: Bool {
         let words = Set(WordErrors.words(overview))

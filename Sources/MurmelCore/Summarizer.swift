@@ -35,7 +35,10 @@ public enum Summarizer {
         }
     }
 
-    public static func summarize(_ transcript: Transcript, info: MeetingInfo, notes: String, on engine: TextEngine) async throws -> Summary {
+    /// Without a `language` ("German", "English"), the summary has the one that was spoken.
+    public static func summarize(
+        _ transcript: Transcript, info: MeetingInfo, notes: String, language: String? = nil, on engine: TextEngine
+    ) async throws -> Summary {
         let names = Dictionary(uniqueKeysWithValues: transcript.speakers.map { ($0.id, plainName($0)) })
         let lines = transcript.turns.map { "[\($0.id)] \(names[$0.speaker] ?? "?"): \($0.text)" }.joined(separator: "\n")
         var request = "Date of the meeting: \(info.start.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en"))))\n"
@@ -43,7 +46,7 @@ public enum Summarizer {
             request += "\n<notes>\n\(notes)\n</notes>\n"
         }
         request += "\n<transcript>\n\(lines)\n</transcript>"
-        let system = instructions(language: language(of: transcript))
+        let system = instructions(language: language ?? self.language(of: transcript))
         let answer: String
         do {
             answer = try await engine.complete(system: system, user: request, maxTokens: 6000, grammar: summaryGrammar())

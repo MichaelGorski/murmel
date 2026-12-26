@@ -38,3 +38,53 @@ public enum SoundFile {
         return samples
     }
 }
+
+extension Meeting {
+    public enum ImportFailure: Error, LocalizedError {
+        case noSound(String)
+        public var errorDescription: String? {
+            switch self { case .noSound(let name): "“\(name)” has no sound that Murmel can read." }
+        }
+    }
+
+    /// Makes a meeting from a sound or video file. All voices are on one track, so they are told apart like the other side of a call.
+    public static func importSound(_ file: URL, in library: URL = Meeting.library) async throws -> Meeting {
+        let name = file.lastPathComponent, asset = AVURLAsset(url: file)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio), !tracks.isEmpty else { throw ImportFailure.noSound(name) }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderAudioMixOutput(
+            audioTracks: tracks,
+            audioSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: SpeechEngine.sampleRate, AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+            ])
+        guard reader.canAdd(output) else { throw ImportFailure.noSound(name) }
+        let sound = reader.outputProvider(for: output)
+        try reader.start()
+
+        let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .now
+        var info = MeetingInfo(title: file.deletingPathExtension().lastPathComponent, start: created)
+        info.source = name
+        let meeting = try create(info, in: library)
+        do {
+            try Data().write(to: meeting.recording(.others))
+            let handle = try FileHandle(forWritingTo: meeting.recording(.others))
+            var bytes = 0
+            while let buffer = try await sound.next() {
+                try Task.checkCancellation()
+                guard case .dataBuffer(let data) = buffer.content else { continue }
+                try handle.write(contentsOf: data)
+                bytes += data.count
+            }
+            try handle.close()
+            guard bytes > 0 else { throw ImportFailure.noSound(name) }
+            info.end = created.addingTimeInterval(Double(bytes / 2) / Double(SpeechEngine.sampleRate))
+            try meeting.save(info)
+            return meeting
+        } catch {
+            // Only what this function made a moment ago.
+            try? FileManager.default.removeItem(at: meeting.folder)
+            throw error
+        }
+    }
+}
