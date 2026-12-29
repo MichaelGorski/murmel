@@ -35,8 +35,8 @@ import Testing
     capture.waitUntilExit()
 }
 
-/// A finished German meeting in a folder of its own.
-@discardableResult func sampleMeeting(in library: URL, start: Date = .now.addingTimeInterval(-7_200), title: String = "Start der neuen Webseite") throws -> Meeting {
+/// A finished meeting in a folder of its own.
+@discardableResult func sampleMeeting(in library: URL, start: Date = .now.addingTimeInterval(-7_200), title: String = "Launch of the new website") throws -> Meeting {
     let meeting = try Meeting.create(
         MeetingInfo(
             title: title, start: start, end: start.addingTimeInterval(1_980), app: "Microsoft Teams",
@@ -44,41 +44,41 @@ import Testing
     let transcript = Transcript(
         speakers: [
             Speaker(id: 0, name: "Michael"), Speaker(id: 1, name: "Anna"),
-            Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hallo, ich bin Jonas, ich mache die Entwicklung.")),
+            Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hi, I'm Jonas, I do the development.")),
             Speaker(id: 3),
         ],
         turns: [
-            Turn(id: 1, speaker: 0, start: 0, end: 6, text: "Guten Morgen zusammen, schön, dass alle da sind. Wir sprechen heute über den Start der neuen Webseite."),
-            Turn(id: 2, speaker: 1, start: 8, end: 11, text: "Guten Morgen, hier ist Anna. Ich kümmere mich um die Texte."),
-            Turn(id: 3, speaker: 2, start: 12, end: 15, text: "Hallo, ich bin Jonas, ich mache die Entwicklung."),
-            Turn(id: 4, speaker: 3, start: 17, end: 28, text: "Wir hatten ursprünglich 12.000 € eingeplant. Die Geschäftsführung hat gestern 14.000 € freigegeben."),
-            Turn(id: 5, speaker: 2, start: 30, end: 38, text: "Das hilft. Dann können wir die Buchungsfunktion gleich mit einbauen. Ich schätze dafür sechs Arbeitstage."),
-            Turn(id: 6, speaker: 0, start: 40, end: 44, text: "Gut, dann ist der 16. Februar unser Termin."),
+            Turn(id: 1, speaker: 0, start: 0, end: 6, text: "Good morning everyone, good to have you all here. Today is about the launch of the new website."),
+            Turn(id: 2, speaker: 1, start: 8, end: 11, text: "Good morning, this is Anna. I take care of the texts."),
+            Turn(id: 3, speaker: 2, start: 12, end: 15, text: "Hi, I'm Jonas, I do the development."),
+            Turn(id: 4, speaker: 3, start: 17, end: 28, text: "We had planned 12,000 euros at first. The management approved 14,000 yesterday."),
+            Turn(id: 5, speaker: 2, start: 30, end: 38, text: "That helps. Then we can build in the booking calendar right away. I expect six working days for it."),
+            Turn(id: 6, speaker: 0, start: 40, end: 44, text: "Good, then 16 February is our date."),
         ])
     try meeting.save(transcript)
-    try meeting.save(notes: "Budget klären\nWer macht die Fotos?")
+    try meeting.save(notes: "Settle the budget\nWho takes the photos?")
     try meeting.add(
         Summary(
-            title: "Start der neuen Webseite",
-            overview: "Die neue Webseite geht am 16. Februar mit der Buchungsfunktion online. Das Budget wurde auf 14.000 € erhöht.",
+            title: "Launch of the new website",
+            overview: "The new website goes live on 16 February, with the booking calendar. The budget was raised to 14,000 euros.",
             decisions: [
-                .init(text: "Die Buchungsfunktion kommt in die erste Version.", turns: [5]),
-                .init(text: "Die Webseite geht am 16. Februar online.", turns: [6]),
+                .init(text: "The booking calendar is part of the first version.", turns: [5]),
+                .init(text: "The website goes live on 16 February.", turns: [6]),
             ],
             tasks: [
-                .init(person: "Anna", due: "15. Januar", point: .init(text: "Alle Texte liefern", turns: [2])),
-                .init(person: "Jonas", due: "Freitag", point: .init(text: "Den Testserver aufsetzen", turns: [5])),
+                .init(person: "Anna", due: "15 January", point: .init(text: "Deliver all texts", turns: [2])),
+                .init(person: "Jonas", due: "Friday", point: .init(text: "Set up the test server", turns: [5])),
             ],
-            questions: [.init(text: "Wer macht die Fotos?", turns: [4])],
+            questions: [.init(text: "Who takes the photos?", turns: [4])],
             topics: [
                 .init(title: "Budget", points: [
-                    .init(text: "Die Geschäftsführung hat 14.000 € freigegeben, 2.000 € mehr als geplant.", turns: [4], doubtful: ["2000"])
+                    .init(text: "The management approved 14,000 euros, 2,000 more than planned.", turns: [4], doubtful: ["2000"])
                 ])
             ]), transcript: transcript)
     return meeting
 }
 
-private func words(_ count: Int) -> String { Array(repeating: "Wort", count: count).joined(separator: " ") }
+private func words(_ count: Int) -> String { Array(repeating: "word", count: count).joined(separator: " ") }
 
 /// A few months of work.
 @MainActor func sampleModel(in library: URL) async throws -> AppModel {
@@ -86,10 +86,10 @@ private func words(_ count: Int) -> String { Array(repeating: "Wort", count: cou
     var dictations = [
         Dictation(date: now.addingTimeInterval(-900), app: "Mail", bundle: "com.apple.mail", raw: "ähm wir treffen uns am dienstag nein am mittwoch", text: "Wir treffen uns am Mittwoch.", seconds: 3.1, edits: 6),
         Dictation(date: now.addingTimeInterval(-1_500), app: "Notes", bundle: "com.apple.Notes", raw: "", text: "", seconds: 7, state: .cancelled),
-        Dictation(date: now.addingTimeInterval(-3_000), app: "Slack", bundle: "com.tinyspeck.slackmacgap", raw: "Please send me the file.", text: "Please send me the file.", seconds: 2),
+        Dictation(date: now.addingTimeInterval(-3_000), app: "Slack", bundle: "com.tinyspeck.slackmacgap", raw: "um could you send me the the file from Monday no Tuesday", text: "Could you send me the file from Tuesday?", seconds: 2),
         Dictation(
             date: now.addingTimeInterval(-90_000), app: "Notes", bundle: "com.apple.Notes", raw: "a",
-            text: String(repeating: "Die Buchungsfunktion braucht noch einen Kalender, damit Kunden freie Termine sehen. ", count: 6), seconds: 34),
+            text: String(repeating: "The booking page still needs a calendar, so that customers see free dates. ", count: 6), seconds: 34),
     ]
     for step in 2..<100 where step % 7 != 0 && step % 5 != 3 {
         let count = 40 + (step * 37) % 420
@@ -103,29 +103,32 @@ private func words(_ count: Int) -> String { Array(repeating: "Wort", count: cou
 
     let meetings = library.appending(path: "Meetings")
     try sampleMeeting(in: meetings)
-    for (days, title) in [(6, "Jour fixe"), (8, "Angebot Praxis Weber"), (13, "Jour fixe"), (15, "Fotos für die Webseite"), (20, "Jour fixe"), (29, "Kickoff"), (36, "Planung")] {
+    for (days, title) in [(6, "Weekly"), (8, "Offer for Weber Dental"), (13, "Weekly"), (15, "Photos for the website"), (20, "Weekly"), (29, "Kickoff"), (36, "Planning")] {
         try sampleMeeting(in: meetings, start: now.addingTimeInterval(-Double(days) * day), title: title)
     }
     try WordList(folder: library).add([WordEntry(word: "Murmel"), WordEntry(word: "Weber"), WordEntry(wrong: "Gosti", word: "Ghostty"), WordEntry(wrong: "Super Base", word: "Supabase")])
     try SnippetStore(folder: library).save([
-        Snippet(trigger: "meine Adresse", text: "Musterstraße 12\n10115 Berlin"), Snippet(trigger: "Terminlink", text: "https://example.com/termin"),
-        Snippet(trigger: "Mail Signatur", text: "Viele Grüße\nMichael"),
+        Snippet(trigger: "my address", text: "Musterstraße 12\n10115 Berlin"), Snippet(trigger: "booking link", text: "https://example.com/book"),
+        Snippet(trigger: "mail signature", text: "Kind regards\nThomas"),
     ])
     let calendar = MeetingCalendar(
         upcoming: [
-            UpcomingEvent(id: "1", title: "Abstimmung Webseite", start: now.addingTimeInterval(720), end: now.addingTimeInterval(2_520), attendees: ["Anna Weber", "Jonas Klein"], link: URL(string: "https://meet.google.com/abc-defg-hij")),
-            UpcomingEvent(id: "2", title: "Steuerberater", start: now.addingTimeInterval(day), end: now.addingTimeInterval(day + 1_800), attendees: [], link: nil),
+            UpcomingEvent(id: "1", title: "Website review", start: now.addingTimeInterval(720), end: now.addingTimeInterval(2_520), attendees: ["Anna Weber", "Jonas Klein"], link: URL(string: "https://meet.google.com/abc-defg-hij")),
+            UpcomingEvent(id: "2", title: "Tax adviser", start: now.addingTimeInterval(day), end: now.addingTimeInterval(day + 1_800), attendees: [], link: nil),
         ], isAllowed: true)
-    let model = AppModel(library: library, dictations: dictations, calendar: calendar)
+    let preferences = testPreferences()
+    preferences.closedBanners = ["setup"]
+    let model = AppModel(library: library, dictations: dictations, preferences: preferences, calendar: calendar)
+    model.status = .ready
     await model.meetings.load()
-    let first = try #require(model.notes.create(with: "Ideen für den Start\n•\tKurzes Video mit Anna\n•\tNewsletter am 16. Februar\n☐\tFotos bestellen\n☑\tTexte freigeben"))
-    _ = model.notes.create(with: "Fragen an den Steuerberater\nUmsatzsteuer für Kunden in der Schweiz?")
+    let first = try #require(model.notes.create(with: "Ideas for the launch\n•\tShort video with Anna\n•\tNewsletter on 16 February\n☐\tOrder the photos\n☑\tApprove the texts"))
+    _ = model.notes.create(with: "Questions for the tax adviser\nVAT for customers in Switzerland?")
     model.notes.pin(first)
 
-    let website = try #require(model.projects.create("Website")), office = try #require(model.projects.create("Praxis Weber")), app = try #require(model.projects.create("Murmel"))
+    let website = try #require(model.projects.create("Website")), office = try #require(model.projects.create("Weber Dental")), app = try #require(model.projects.create("Murmel"))
     model.projects.set(.orange, for: office)
     model.projects.set(.teal, for: app)
-    let picture = library.appending(path: "Bildschirmfoto.png")
+    let picture = library.appending(path: "Screenshot.png")
     try #require(NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.tiffRepresentation).write(to: picture)
     let ids = model.meetings.entries.map { EntryID.meeting($0.meeting.folder.lastPathComponent) }
     model.projects.drop([.entry(DraggedEntry(item: ids[0], text: "")), .file(picture), .picture(Data([1]), .png)], on: website)
@@ -165,7 +168,7 @@ private let pageSize = CGSize(width: 1180, height: 780)
         model.show(page)
         try await snapshot(page.name.lowercased() + suffix, size: pageSize, dark: dark, MainWindow(model: model))
     }
-    model.search = "Buchungsfunktion"
+    model.search = "booking calendar"
     model.isSearching = true
     try await snapshot("search" + suffix, size: pageSize, dark: dark, MainWindow(model: model))
     model.show(.meetings)
@@ -187,15 +190,15 @@ private let pageSize = CGSize(width: 1180, height: 780)
     }
     for page in SettingsPage.allCases { try await snapshot("settings-\(page.rawValue)", SettingsSheet(model: model, page: page, customModels: models)) }
     try await snapshot("settings-shortcuts-dark", dark: true, SettingsSheet(model: model, page: .shortcuts))
-    let guess = Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hallo, ich bin Jonas, ich mache die Entwicklung."))
+    let guess = Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hi, I'm Jonas, I do the development."))
     try await snapshot("name", NameEditor(speaker: guess, attendees: ["Anna Weber", "Jonas Klein"]) { _ in })
     try await snapshot(
         "call", PromptView(
             prompt: Prompt(title: "Microsoft Teams is in a call", detail: "Ask the others before you record.", action: "Take Notes",
                 second: ("Copy Question", {}), dismiss: "Not Now"), accept: {}, close: {}))
-    model.transformer.show(.init(before: "hey thomas ich brauch das angebot bis freitag", after: "Hallo Thomas, ich brauche das Angebot bitte bis Freitag.", transform: Transform.builtIn[0]))
+    model.transformer.show(.init(before: "hey thomas i need that offer till friday could you maybe send it", after: "Hi Thomas, I need the offer by Friday. Could you send it?", transform: Transform.builtIn[0]))
     try await snapshot("changes", size: CGSize(width: 560, height: 420), ChangesWindow(model: model))
-    let note = try #require(model.notes.create(with: "Einkauf\n☐\tMilch\n☑\tBrot"))
+    let note = try #require(model.notes.create(with: "Shopping\n☐\tMilk\n☑\tBread"))
     try await snapshot("note-window", size: CGSize(width: 420, height: 460), NoteWindow(model: model, id: note.id))
     model.bar.purpose = .note(note.id)
     model.bar.isHandsFree = true
@@ -227,7 +230,7 @@ private let pageSize = CGSize(width: 1180, height: 780)
     bar.purpose = .command
     bar.show(.recording)
     try await draw("command")
-    bar.purpose = .note("Idee")
+    bar.purpose = .note("Idea")
     bar.isHandsFree = true
     try await draw("note")
     bar.isHandsFree = false

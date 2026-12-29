@@ -11,7 +11,7 @@ import os
         case failed(String)
     }
 
-    private(set) var status = Status.loading
+    var status = Status.loading
     /// False until macOS lets Murmel notice the dictation key.
     private(set) var hearsKey = false
     /// False while macOS still opens its emoji window when fn is pressed.
