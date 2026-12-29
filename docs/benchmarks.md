@@ -62,6 +62,29 @@ A German, an English and a German sentence in one dictation: 0 of 30 words wrong
 
 The test meeting below as a call: TinyASR 20/268, 4 of 4 speakers, 23 of 23 turns; in one room with one microphone 50/268. The transcript takes 3 s once the models have been loaded before.
 
+## Models that you add
+
+The same 80 recordings with two Whisper models in the ggml format (`murmel-bench audio <file.bin> <folder>`), on the GPU:
+
+| Model | German, words wrong | English, words wrong | File |
+|---|---:|---:|---:|
+| Whisper large-v3-turbo, q5_0 | 40/943 (4.2 %) | 35/854 (4.1 %) | 574 MB |
+| Whisper base | 187/943 (19.8 %) | 94/854 (11.0 %) | 148 MB |
+
+The test meeting below as a call, with large-v3-turbo: 16/268, 4 of 4 speakers, 23 of 23 turns, 18 s with loading.
+
+Other chat models for the cleanup (`murmel-bench text Tests/Fixtures/cleanup-cases.json <file.gguf>`). They get general instructions with three examples instead of the words that Text Edit was trained on:
+
+| Model | Passed | Median time |
+|---|---:|---:|
+| **Text Edit 2B** (built in) | 15/16 | 0.19 s |
+| Qwen3.5 9B, Q4_K_M | 14/16 | 0.92 s |
+| Llama 3.2 3B Instruct, Q4_K_M | 12/16 | 0.40 s |
+
+For the transforms further down, Llama 3.2 3B passes 13/20 and the built-in Qwen3.5 9B 20/20: for writing, take a larger model.
+
+What a model adds or leaves out is still checked: if an answer has too many words that nobody said, the text stays as it was spoken.
+
 ## Meetings
 
 These are the numbers with Cohere Large.
