@@ -49,21 +49,21 @@ public struct CustomModels: Sendable {
 
     public func file(_ id: String) -> URL { folder.appending(path: id) }
 
-    /// Copies the file, which takes no room on the same disk, and keeps it only if it answers.
+    /// Tries the file where it is and copies it only if it answers. The copy takes no room on the same disk.
     public func add(_ file: URL) async throws -> CustomModel {
         let name = file.lastPathComponent, copy = self.file(name)
-        guard CustomModel(file) != nil else { throw Failure.unknownFormat(name) }
+        guard !name.hasPrefix("."), let model = CustomModel(file) else { throw Failure.unknownFormat(name) }
         guard !FileManager.default.fileExists(atPath: copy.path) else { throw Failure.alreadyThere(name) }
+        try await Self.test(model)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        do {
-            try FileManager.default.copyItem(at: file, to: copy)
-            guard let model = CustomModel(copy) else { throw Failure.unknownFormat(name) }
-            try await Self.test(model)
-            return model
-        } catch {
-            try? FileManager.default.removeItem(at: copy)
-            throw error
-        }
+        // Under a hidden name until it is complete. One that was cut off is replaced by the next.
+        let part = folder.appending(path: ".adding")
+        try? FileManager.default.removeItem(at: part)
+        defer { try? FileManager.default.removeItem(at: part) }
+        try FileManager.default.copyItem(at: file, to: part)
+        try FileManager.default.moveItem(at: part, to: copy)
+        guard let kept = CustomModel(copy) else { throw Failure.unknownFormat(name) }
+        return kept
     }
 
     public func remove(_ model: CustomModel) throws { try FileManager.default.removeItem(at: file(model.id)) }

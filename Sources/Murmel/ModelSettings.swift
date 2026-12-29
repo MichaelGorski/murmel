@@ -18,8 +18,8 @@ struct ModelSettings: View {
             speechRow("Transcripts of meetings", "Written after the meeting.", SpeechEngine.Model.builtInForMeetings, $preferences.meetingModel)
         }
         SettingsGroup(title: "Text") {
-            textRow("Cleanup", "Removes fillers and slips from what you said.", "Text Edit 2B", $preferences.cleanupModel)
-            textRow("Writing", "For summaries, transforms and questions.", "Qwen3.5 9B", $preferences.writingModel)
+            textRow("Cleanup", "Removes fillers and slips from what you said.", "Text Edit 2B", TextEngine.cleanupModel, $preferences.cleanupModel)
+            textRow("Writing", "For summaries, transforms and questions.", "Qwen3.5 9B", TextEngine.summaryModel, $preferences.writingModel)
         }
         SettingsGroup(title: "Your models") {
             ForEach(own) { model in
@@ -59,10 +59,11 @@ struct ModelSettings: View {
         }
     }
 
-    private func textRow(_ title: String, _ detail: String, _ standard: String, _ selection: Binding<String>) -> some View {
-        SettingRow(title: title, detail: detail) {
+    private func textRow(_ title: String, _ detail: String, _ standard: String, _ file: URL, _ selection: Binding<String>) -> some View {
+        let isInstalled = FileManager.default.fileExists(atPath: file.path)
+        return SettingRow(title: title, detail: detail) {
             Picker(title, selection: selection) {
-                Text(standard).tag("")
+                Text(isInstalled ? standard : "\(standard) (not installed)").tag("").selectionDisabled(!isInstalled)
                 Divider()
                 ForEach(own.filter { $0.kind == .text }) { Text(Self.short($0.name)).tag($0.id) }
             }

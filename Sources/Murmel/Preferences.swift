@@ -41,8 +41,8 @@ import SwiftUI
         showsBar = read("showsBar", true)
         barEdge = BarEdge(rawValue: read("barEdge", "")) ?? .bottom
         meetingModel = model("meetingModel", SpeechEngine.Model.builtInForMeetings)
-        cleanupModel = read("cleanupModel", "")
-        writingModel = read("writingModel", "")
+        cleanupModel = Self.isThere(read("cleanupModel", "")) ? read("cleanupModel", "") : ""
+        writingModel = Self.isThere(read("writingModel", "")) ? read("writingModel", "") : ""
         keepsSound = read("keepsSound", true)
         offersNotes = read("offersNotes", true)
         remindsOfMeetings = read("remindsOfMeetings", true)
@@ -84,10 +84,8 @@ import SwiftUI
         models.first(where: isInstalled) ?? models[0]
     }
 
-    private static func file(_ id: String, or standard: URL) -> URL {
-        let file = CustomModels().file(id)
-        return !id.isEmpty && FileManager.default.fileExists(atPath: file.path) ? file : standard
-    }
+    private static func isThere(_ id: String) -> Bool { !id.isEmpty && FileManager.default.fileExists(atPath: CustomModels().file(id).path) }
+    private static func file(_ id: String, or standard: URL) -> URL { isThere(id) ? CustomModels().file(id) : standard }
 
     // Dictation
     var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }

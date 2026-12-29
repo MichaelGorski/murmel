@@ -9,13 +9,15 @@ if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q 'security.net
     echo "FAIL the app may use the network"; exit 1
 fi
 check=(--check)
-work="$(mktemp -d)"; copy=""; trap 'rm -rf "$work"; if [ -n "$copy" ]; then rm -f "$copy"; fi' EXIT
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 if [ "${1:-}" = --meeting ]; then check=(--check-meeting); shift; fi
 if [ "${1:-}" = --model ]; then
     # Without a click in a window, the app may read only this folder.
-    copy="$HOME/Library/Application Support/Murmel/check-$(basename "$2")"
-    cp -c "$2" "$copy" 2> /dev/null || cp "$2" "$copy"
-    check=(--check-model "$copy"); shift 2
+    folder="$HOME/Library/Application Support/Murmel"
+    mkdir -p "$folder"
+    shelf="$(mktemp -d "$folder/check.XXXXXX")"; trap 'rm -rf "$work" "$shelf"' EXIT
+    cp -c "$2" "$shelf/" 2> /dev/null || cp "$2" "$shelf/"
+    check=(--check-model "$shelf/$(basename "$2")"); shift 2
 fi
 if [ $# -gt 0 ]; then sound="$1"; else
     sound="$work/speech.aiff"; say -v Anna -o "$sound" "Können wir das Treffen auf Dienstag legen? Nein, warte, auf Donnerstag um 15 Uhr."

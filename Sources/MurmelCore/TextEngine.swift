@@ -14,7 +14,7 @@ public actor TextEngine {
 
         public var errorDescription: String? {
             switch self {
-            case .modelMissing(let url): "Text model missing at \(url.path). Run scripts/fetch-models.sh."
+            case .modelMissing(let url): "Text model missing at \(url.path). Run scripts/fetch-models.sh, or choose a model of your own in Settings > Models."
             case .loadFailed(let url): "Text model at \(url.path) could not be loaded."
             case .tooLong: "The text is too long for the text model."
             case .decodeFailed(let code): "The text model stopped with code \(code)."
@@ -33,7 +33,7 @@ public actor TextEngine {
     private let context: OpaquePointer
     private let batch: OpaquePointer
     private let vocabulary: OpaquePointer
-    private let template: String
+    private let frame: Frame
     /// The model that was trained to clean up dictations, for which every word of the request matters.
     nonisolated let isTextEdit: Bool
 
@@ -55,7 +55,7 @@ public actor TextEngine {
         self.context = context
         batch = llama_batch_ext_init(context)
         vocabulary = llama_model_get_vocab(model)
-        template = llama_model_chat_template(model, nil).map { String(cString: $0) } ?? ""
+        frame = Self.frame(llama_model_chat_template(model, nil).map { String(cString: $0) } ?? "")
         isTextEdit = url.lastPathComponent.localizedCaseInsensitiveContains("text-edit")
     }
 
@@ -68,9 +68,9 @@ public actor TextEngine {
     /// Answers one request, without a thinking phase. The same input always gives the same output.
     /// `grammar` (GBNF, start symbol "root") limits what the model can write, for example to a certain JSON.
     public func complete(system: String, user: String, maxTokens: Int, grammar: String? = nil) throws -> String {
-        let (open, end) = Self.frame(system: system, template: template)
-        // `user` is tokenized as plain text, so nothing that was said can act as a control token.
-        let prompt = tokens(open, control: true, isStart: true) + tokens(user, control: false) + tokens(end, control: true)
+        // Both texts are tokenized as plain text, so nothing that was said can act as a control token.
+        let prompt = tokens(frame.start, control: true, isStart: true) + tokens(system, control: false) + tokens(frame.middle, control: true)
+            + tokens(user, control: false) + tokens(frame.end, control: true)
         guard prompt.count + maxTokens <= Int(llama_n_ctx(context)) else { throw Failure.tooLong }
 
         var limits: UnsafeMutablePointer<llama_sampler>?
@@ -97,30 +97,33 @@ public actor TextEngine {
         throw Failure.tooLong
     }
 
-    /// What stands before and after the text of the user, in the format that the model was trained on. A thinking phase is closed at once.
-    static func frame(system: String, template: String) -> (open: String, end: String) {
+    /// What stands before the instructions, between them and the text of the user, and after that.
+    typealias Frame = (start: String, middle: String, end: String)
+
+    /// In the format that the model was trained on. A thinking phase is closed at once.
+    static func frame(_ template: String) -> Frame {
         // Gemma 4, which llama.cpp does not know by its template.
         if template.contains("<|turn>") {
-            return ("<|turn>system\n\(system)<turn|>\n<|turn>user\n", "<turn|>\n<|turn>model\n<|channel>thought\n<channel|>")
+            return ("<|turn>system\n", "<turn|>\n<|turn>user\n", "<turn|>\n<|turn>model\n<|channel>thought\n<channel|>")
         }
-        var (open, end) = ("<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n", "<|im_end|>\n<|im_start|>assistant\n")
-        if !template.isEmpty, !template.contains("<|im_start|>"), let known = knownFrame(system: system, template: template) { (open, end) = known }
-        if template.contains("<think>") { end += (end.contains("<think>") ? "" : "<think>\n\n") + "</think>\n\n" }
-        return (open, end)
+        var frame: Frame = ("<|im_start|>system\n", "<|im_end|>\n<|im_start|>user\n", "<|im_end|>\n<|im_start|>assistant\n")
+        if !template.isEmpty, !template.contains("<|im_start|>"), let known = knownFrame(template) { frame = known }
+        if template.contains("<think>") { frame.end += (frame.end.contains("<think>") ? "" : "<think>\n\n") + "</think>\n\n" }
+        return frame
     }
 
     /// The formats that llama.cpp knows, such as those of Llama, Mistral, Gemma 3 and Phi.
-    private static func knownFrame(system: String, template: String) -> (open: String, end: String)? {
-        let mark = "⁂⁂⁂"
-        let parts = ["system", system, "user", mark].map { strdup($0) }
+    private static func knownFrame(_ template: String) -> Frame? {
+        let system = "⁂1⁂", user = "⁂2⁂"
+        let parts = ["system", system, "user", user].map { strdup($0) }
         defer { parts.forEach { free($0) } }
         let messages = [llama_chat_message(role: parts[0], content: parts[1]), llama_chat_message(role: parts[2], content: parts[3])]
-        var text = [CChar](repeating: 0, count: 2 * system.utf8.count + 2_048)
+        var text = [CChar](repeating: 0, count: 4_096)
         let length = llama_chat_apply_template(template, messages, messages.count, true, &text, Int32(text.count))
         guard length > 0, length < text.count else { return nil }
-        let frame = String(decoding: text.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
-        guard let place = frame.range(of: mark, options: .backwards) else { return nil }
-        return (String(frame[..<place.lowerBound]), String(frame[place.upperBound...]))
+        let whole = String(decoding: text.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
+        guard let first = whole.range(of: system), let second = whole.range(of: user), first.upperBound <= second.lowerBound else { return nil }
+        return (String(whole[..<first.lowerBound]), String(whole[first.upperBound..<second.lowerBound]), String(whole[second.upperBound...]))
     }
 
     /// Some models think aloud, although the phase was closed.

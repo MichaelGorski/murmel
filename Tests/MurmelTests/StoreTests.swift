@@ -313,6 +313,7 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     #expect(Preferences(defaults) { _ in true }.speechModel == .custom(mine.id))
     #expect(Preferences(defaults) { $0 == .nano }.speechModel == .nano)
     #expect(preferences.writingFile == TextEngine.summaryModel)
+    #expect(Preferences(defaults).writingModel.isEmpty)
     preferences.forget(mine)
     #expect(preferences.speechModel == .tiny && preferences.meetingModel == .tiny && preferences.cleanupModel.isEmpty && preferences.writingModel == "gone.gguf")
 }

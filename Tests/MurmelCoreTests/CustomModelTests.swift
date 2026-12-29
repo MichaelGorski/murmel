@@ -29,6 +29,13 @@ func aFileThatDoesNotWorkIsNotKept(content: String) async throws {
     #expect(FileManager.default.fileExists(atPath: source.path))
 }
 
+@Test func aCopyThatWasCutOffIsNoModel() throws {
+    let folder = temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try write("lmgg half", to: folder.appending(path: ".adding"))
+    #expect(CustomModels(folder: folder).all.isEmpty)
+}
+
 @Test func aModelIsNeverReplaced() async throws {
     let folder = temporaryFolder(), other = temporaryFolder()
     defer { for item in [folder, other] { try? FileManager.default.removeItem(at: item) } }
@@ -69,14 +76,14 @@ func aFileThatDoesNotWorkIsNotKept(content: String) async throws {
 // MARK: Chat formats
 
 @Test func everyModelGetsItsOwnFormat() {
-    func frame(_ template: String) -> [String] { let frame = TextEngine.frame(system: "Be kind.", template: template); return [frame.open, frame.end] }
-    #expect(frame("<|im_start|> … <think>") == ["<|im_start|>system\nBe kind.<|im_end|>\n<|im_start|>user\n", "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"])
-    #expect(frame("<|im_start|>")[1] == "<|im_end|>\n<|im_start|>assistant\n")
-    #expect(frame("") == frame("<|im_start|>") && frame("a format that nobody knows") == frame(""))
-    #expect(frame("<|turn>")[0] == "<|turn>system\nBe kind.<turn|>\n<|turn>user\n")
-    let llama = frame("<|start_header_id|> <|end_header_id|>")
-    #expect(llama[0].contains("Be kind.<|eot_id|><|start_header_id|>user") && llama[1].hasPrefix("<|eot_id|>") && llama[1].contains("assistant"))
-    #expect(!(llama[0] + llama[1]).contains("⁂"))
+    let qwen = TextEngine.frame("<|im_start|> … <think>"), plain = TextEngine.frame("<|im_start|>")
+    #expect(qwen.start == "<|im_start|>system\n" && qwen.middle == "<|im_end|>\n<|im_start|>user\n")
+    #expect(qwen.end == "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n" && plain.end == "<|im_end|>\n<|im_start|>assistant\n")
+    #expect(TextEngine.frame("") == plain && TextEngine.frame("a format that nobody knows") == plain)
+    #expect(TextEngine.frame("<|turn>").start == "<|turn>system\n")
+    let llama = TextEngine.frame("<|start_header_id|> <|end_header_id|>")
+    #expect(llama.start.hasPrefix("<|start_header_id|>system") && llama.middle.hasPrefix("<|eot_id|><|start_header_id|>user"))
+    #expect(llama.end.hasPrefix("<|eot_id|>") && llama.end.contains("assistant") && !(llama.start + llama.middle + llama.end).contains("⁂"))
 }
 
 @Test func thoughtsAreNotPartOfTheAnswer() {
