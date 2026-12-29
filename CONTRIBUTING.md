@@ -26,4 +26,4 @@ Bug reports, ideas and pull requests are welcome.
 | `Sources/murmel-bench` | measurements |
 | `App`, `scripts` | what makes an app of it |
 
-By contributing, you agree that your work is under the [MIT License](LICENSE).
+By contributing, you agree that your work is under the same licence as Murmel, the [GNU General Public License, version 3](LICENSE).

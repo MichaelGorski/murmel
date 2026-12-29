@@ -13,7 +13,7 @@
   <a href="docs/benchmarks.md">Benchmarks</a>
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0966a0" alt="MIT licence"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-0966a0" alt="GPL 3.0 licence"></a>
   <img src="https://img.shields.io/badge/macOS-27-0966a0" alt="macOS 27">
   <img src="https://img.shields.io/badge/Apple%20silicon-native%20Swift-0966a0" alt="Apple silicon, native Swift">
   <img src="https://img.shields.io/badge/network-blocked%20by%20macOS-0966a0" alt="Network: blocked by macOS">
@@ -70,7 +70,7 @@ Everything you say or write is a plain file in `~/Documents/Murmel` that you can
 | Can go online | no, macOS blocks it | yes | yes |
 | Account | there is none | needed | optional, for sync and cloud |
 | Price | free, without a paid plan | [free up to a weekly limit, then $15 a month](https://wisprflow.ai/pricing) | free on the device, [cloud plans from $8 a month](https://openwhispr.com/pricing) |
-| Source code | MIT | not published | MIT |
+| Source code | open, and it stays open (GPL 3.0) | not published | open (MIT) |
 | Your own model files | Whisper (ggml) and GGUF | not offered | not documented; a list of models, or your own server |
 | Meeting notes | yes, on your Mac | yes | yes, on your computer or in the cloud |
 | Runs on | Mac only | Mac, Windows, iPhone, Android and more | Mac, Windows, Linux, iPhone, Android |
@@ -140,6 +140,10 @@ Without an Apple Development certificate the app works too, but macOS asks for t
 
 ## Licence
 
-Murmel is under the [MIT License](LICENSE). The models and libraries have their own, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+Copyright (C) 2026 Michael Sathya Gorski
+
+Murmel is free software under the [GNU General Public License, version 3](LICENSE), without any warranty. In short: use it for whatever you like, at home and at work, change it and pass it on. If you pass on Murmel or something made from it, you do so under the same licence and with the source, so that it stays free for the next person too.
+
+The models and libraries have their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 Murmel is an independent project. Wispr Flow and OpenWhispr are names of their owners, who have nothing to do with it. "Murmel" is the German word for a marble, and "murmeln" means to murmur.

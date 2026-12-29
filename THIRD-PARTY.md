@@ -1,6 +1,6 @@
 # What Murmel is built on
 
-Murmel itself is under the [MIT License](LICENSE). The parts below have their own licences.
+Murmel itself is under the [GNU General Public License, version 3](LICENSE). The parts below have their own licences; those of the libraries in the app are compatible with it.
 
 ## In the app
 
