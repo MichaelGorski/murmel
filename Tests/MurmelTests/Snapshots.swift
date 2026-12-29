@@ -177,7 +177,15 @@ private let pageSize = CGSize(width: 1180, height: 780)
     let library = temporaryLibrary()
     defer { try? FileManager.default.removeItem(at: library) }
     let model = AppModel(library: library)
-    for page in SettingsPage.allCases { try await snapshot("settings-\(page.rawValue)", SettingsSheet(model: model, page: page)) }
+    let models = CustomModels(folder: library.appending(path: "models"))
+    try FileManager.default.createDirectory(at: models.folder, withIntermediateDirectories: true)
+    for (name, start, size) in [("ggml-large-v3-turbo.bin", "lmgg", 1_624_555_275), ("Llama-3.2-3B-Instruct-Q4_K_M.gguf", "GGUF", 2_019_377_696)] {
+        try Data(start.utf8).write(to: models.file(name))
+        let file = try FileHandle(forWritingTo: models.file(name))
+        try file.truncate(atOffset: UInt64(size))
+        try file.close()
+    }
+    for page in SettingsPage.allCases { try await snapshot("settings-\(page.rawValue)", SettingsSheet(model: model, page: page, customModels: models)) }
     try await snapshot("settings-shortcuts-dark", dark: true, SettingsSheet(model: model, page: .shortcuts))
     let guess = Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hallo, ich bin Jonas, ich mache die Entwicklung."))
     try await snapshot("name", NameEditor(speaker: guess, attendees: ["Anna Weber", "Jonas Klein"]) { _ in })

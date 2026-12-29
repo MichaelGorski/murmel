@@ -12,7 +12,7 @@ enum Seating: String { case call, room, mixed }
 
 /// Runs a test meeting made by Tests/Fixtures/meeting/build.py through the app's own steps and compares the transcript
 /// with what was really said.
-func benchMeeting(_ model: SpeechEngine.Model, _ folder: URL, _ seating: Seating) async throws {
+func benchMeeting(_ model: String, _ folder: URL, _ seating: Seating) async throws {
     let me = try samples(folder.appending(path: "me.wav")), others = try samples(folder.appending(path: "others.wav"))
     let truth = try JSONDecoder().decode([Truth].self, from: Data(contentsOf: folder.appending(path: "truth.json")))
     let library = FileManager.default.temporaryDirectory.appending(path: "bench-\(UUID())", directoryHint: .isDirectory)
@@ -28,7 +28,7 @@ func benchMeeting(_ model: SpeechEngine.Model, _ folder: URL, _ seating: Seating
     try WaveFile.pcm(sound).write(to: meeting.recording(.others))
 
     let start = ContinuousClock.now
-    try await MeetingProcessor.transcribe(meeting, owner: "Me", library: library, speech: { try await SpeechEngine(model) }) { _ in }
+    try await MeetingProcessor.transcribe(meeting, owner: "Me", library: library, speech: { try await speech(model) }) { _ in }
     let time = ContinuousClock.now - start
     guard let transcript = meeting.transcript else { return }
     print(transcript.markdown)

@@ -243,7 +243,7 @@ import os
             ownsGlobe = globe.start()
         }
         // Now, and again whenever another model is chosen.
-        for await model in Observations({ [preferences] in preferences.speechModel }) { await load(model) }
+        for await (model, _) in Observations({ [preferences] in (preferences.speechModel, preferences.cleanupModel) }) { await load(model) }
     }
 
     private func load(_ model: SpeechEngine.Model) async {

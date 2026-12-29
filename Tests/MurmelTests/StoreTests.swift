@@ -274,7 +274,7 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
 @MainActor @Test func settingsAreKept() throws {
     let name = "murmel-test-\(UUID())", defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
-    let first = Preferences(defaults)
+    let first = Preferences(defaults) { _ in true }
     #expect(first.dictationKey == .function && first.soundDays == 14 && first.playsSounds && !first.mutesSound && first.autoTransform == nil)
     #expect(first.speechModel == .nano && first.meetingModel == .large)
     first.speechModel = .tiny
@@ -285,15 +285,36 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     first.barEdge = .left
     first.closedBanners.insert("home")
     first.playsSounds = false
-    let second = Preferences(defaults)
+    let second = Preferences(defaults) { _ in true }
     #expect(second.dictationKey == .rightCommand && second.soundDays == 0 && second.autoTransform == Transform.builtIn[0].id && second.barEdge == .left)
     #expect(second.closedBanners == ["home"] && !second.playsSounds)
     #expect(second.speechModel == .tiny && second.meetingModel == .tiny)
     // A model that a later version no longer has.
     defaults.set("gone", forKey: "speechModel")
-    #expect(Preferences(defaults).speechModel == .nano)
+    #expect(Preferences(defaults) { _ in true }.speechModel == .nano)
     second.autoTransform = nil
     #expect(Preferences(defaults).autoTransform == nil)
+}
+
+@MainActor @Test func onlyModelsOnThisMacAreUsed() throws {
+    let name = "murmel-test-\(UUID())", defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let file = FileManager.default.temporaryDirectory.appending(path: "mine-\(UUID()).bin")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data("lmgg".utf8).write(to: file)
+    let mine = try #require(CustomModel(file))
+
+    let preferences = Preferences(defaults) { $0 == .tiny || $0 == .custom(mine.id) }
+    #expect(preferences.speechModel == .tiny && preferences.meetingModel == .tiny)
+    preferences.speechModel = .custom(mine.id)
+    preferences.meetingModel = .custom(mine.id)
+    preferences.cleanupModel = mine.id
+    preferences.writingModel = "gone.gguf"
+    #expect(Preferences(defaults) { _ in true }.speechModel == .custom(mine.id))
+    #expect(Preferences(defaults) { $0 == .nano }.speechModel == .nano)
+    #expect(preferences.writingFile == TextEngine.summaryModel)
+    preferences.forget(mine)
+    #expect(preferences.speechModel == .tiny && preferences.meetingModel == .tiny && preferences.cleanupModel.isEmpty && preferences.writingModel == "gone.gguf")
 }
 
 // MARK: Notes

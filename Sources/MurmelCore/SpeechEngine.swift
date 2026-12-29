@@ -3,35 +3,57 @@ import Foundation
 
 /// Turns 16 kHz mono speech into text. Reads its model from disk and never downloads one.
 public actor SpeechEngine {
-    public enum Model: String, Sendable, CaseIterable {
+    public enum Model: Hashable, Sendable, RawRepresentable {
         /// TinyASR: very small and fast, on the processor.
         case tiny
         /// Cohere Transcribe 2.0 Nano: more accurate, on the Neural Engine.
         case nano
         /// Cohere Transcribe 2.0: the most accurate open German and English model, and the slowest.
         case large
+        /// A Whisper model that the user added, by the name of its file.
+        case custom(String)
 
+        public static let builtIn = [nano, large, tiny]
         /// The final transcript of a meeting needs the time of every word, which nano does not give.
-        public static let forMeetings = [tiny, large]
+        public static let builtInForMeetings = [large, tiny]
+
+        private static let mark = "custom:"
+
+        public init?(rawValue: String) {
+            if rawValue.hasPrefix(Self.mark) { self = .custom(String(rawValue.dropFirst(Self.mark.count))) }
+            else if let model = Self.builtIn.first(where: { $0.rawValue == rawValue }) { self = model }
+            else { return nil }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .tiny: "tiny"
+            case .nano: "nano"
+            case .large: "large"
+            case .custom(let file): Self.mark + file
+            }
+        }
 
         public var name: String {
             switch self {
             case .tiny: "TinyASR"
             case .nano: "Cohere Nano"
             case .large: "Cohere Large"
+            case .custom(let file): URL(filePath: file).deletingPathExtension().lastPathComponent
             }
         }
 
-        var folder: String {
+        func place(in modelsFolder: URL) -> URL {
             switch self {
-            case .tiny: "tinyasr/models"
-            case .nano: "cohere-nano/q8"
-            case .large: "cohere-large/f16"
+            case .tiny: modelsFolder.appending(path: "tinyasr/models", directoryHint: .isDirectory)
+            case .nano: modelsFolder.appending(path: "cohere-nano/q8", directoryHint: .isDirectory)
+            case .large: modelsFolder.appending(path: "cohere-large/f16", directoryHint: .isDirectory)
+            case .custom(let file): CustomModels().file(file)
             }
         }
 
         public func isInstalled(in modelsFolder: URL = Folders.models) -> Bool {
-            FileManager.default.fileExists(atPath: modelsFolder.appending(path: folder).path)
+            FileManager.default.fileExists(atPath: place(in: modelsFolder).path)
         }
     }
 
@@ -42,7 +64,7 @@ public actor SpeechEngine {
         public var errorDescription: String? {
             switch self {
             case .modelMissing(let url): "Speech model missing at \(url.path). Run scripts/fetch-models.sh."
-            case .modelBroken(let name, let reason): "The speech model \(name) cannot be used. Run scripts/fetch-models.sh. \(reason)"
+            case .modelBroken(let name, let reason): "The speech model \(name) cannot be read. \(reason)"
             }
         }
     }
@@ -50,6 +72,7 @@ public actor SpeechEngine {
     private enum Recogniser {
         case tiny(TinyRecogniser)
         case cohere(CoherePipeline, CoherePipeline.LoadedModels)
+        case whisper(WhisperRecogniser)
     }
 
     public static let sampleRate = 16_000
@@ -57,15 +80,23 @@ public actor SpeechEngine {
     private let recogniser: Recogniser
 
     public init(_ model: Model, modelsFolder: URL = Folders.models) async throws {
-        let folder = modelsFolder.appending(path: model.folder, directoryHint: .isDirectory)
-        guard model.isInstalled(in: modelsFolder) else { throw Failure.modelMissing(folder) }
-        if model == .tiny {
-            recogniser = .tiny(try TinyRecogniser(folder: folder))
-        } else {
+        let place = model.place(in: modelsFolder)
+        guard model.isInstalled(in: modelsFolder) else { throw Failure.modelMissing(place) }
+        switch model {
+        case .tiny: recogniser = .tiny(try TinyRecogniser(folder: place))
+        case .nano, .large:
             recogniser = .cohere(CoherePipeline(), try await CoherePipeline.loadModels(
-                encoderDir: folder, decoderDir: folder, vocabDir: folder,
+                encoderDir: place, decoderDir: place, vocabDir: place,
                 model: model == .nano ? .transcribe2Nano : .transcribe2, wordTimestamps: model == .large))
+        case .custom: recogniser = .whisper(try Self.whisper(place))
         }
+    }
+
+    /// A Whisper model anywhere on the disk.
+    public init(file: URL) throws { recogniser = .whisper(try Self.whisper(file)) }
+
+    private static func whisper(_ file: URL) throws -> WhisperRecogniser {
+        do { return try WhisperRecogniser(file) } catch { throw Failure.modelBroken(file.lastPathComponent, "") }
     }
 
     /// The language is detected from the audio. `source` names whose speech it is, because the next words of the same
@@ -76,6 +107,7 @@ public actor SpeechEngine {
         case .cohere(let pipeline, let models):
             let result = try await pipeline.transcribeLong(audio: samples, models: models, language: nil, transcriptMode: .verbatim)
             return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .whisper(let whisper): return try whisper.words(samples).map(\.text).joined(separator: " ")
         }
     }
 
@@ -100,6 +132,7 @@ public actor SpeechEngine {
     private func timedWords(_ samples: [Float], source: String) async throws -> (words: [Word], areTimed: Bool) {
         switch recogniser {
         case .tiny(let tiny): return (try tiny.words(samples, source: source), true)
+        case .whisper(let whisper): return (try whisper.words(samples), true)
         case .cohere(let pipeline, let models):
             let result = try await pipeline.transcribeLong(
                 audio: samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)

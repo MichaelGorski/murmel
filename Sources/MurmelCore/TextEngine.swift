@@ -33,7 +33,9 @@ public actor TextEngine {
     private let context: OpaquePointer
     private let batch: OpaquePointer
     private let vocabulary: OpaquePointer
-    private let isGemma: Bool
+    private let template: String
+    /// The model that was trained to clean up dictations, for which every word of the request matters.
+    nonisolated let isTextEdit: Bool
 
     public init(_ url: URL = TextEngine.cleanupModel, contextTokens: Int = 8192) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { throw Failure.modelMissing(url) }
@@ -53,9 +55,8 @@ public actor TextEngine {
         self.context = context
         batch = llama_batch_ext_init(context)
         vocabulary = llama_model_get_vocab(model)
-        var architecture = [CChar](repeating: 0, count: 64)
-        llama_model_meta_val_str(model, "general.architecture", &architecture, architecture.count)
-        isGemma = architecture.starts(with: "gemma".utf8CString.dropLast())
+        template = llama_model_chat_template(model, nil).map { String(cString: $0) } ?? ""
+        isTextEdit = url.lastPathComponent.localizedCaseInsensitiveContains("text-edit")
     }
 
     isolated deinit {
@@ -67,12 +68,9 @@ public actor TextEngine {
     /// Answers one request, without a thinking phase. The same input always gives the same output.
     /// `grammar` (GBNF, start symbol "root") limits what the model can write, for example to a certain JSON.
     public func complete(system: String, user: String, maxTokens: Int, grammar: String? = nil) throws -> String {
-        let (open, middle, end) =
-            isGemma
-            ? ("<|turn>system\n\(system)<turn|>\n<|turn>user\n", user, "<turn|>\n<|turn>model\n<|channel>thought\n<channel|>")
-            : ("<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n", user, "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
+        let (open, end) = Self.frame(system: system, template: template)
         // `user` is tokenized as plain text, so nothing that was said can act as a control token.
-        let prompt = tokens(open, control: true, isStart: true) + tokens(middle, control: false) + tokens(end, control: true)
+        let prompt = tokens(open, control: true, isStart: true) + tokens(user, control: false) + tokens(end, control: true)
         guard prompt.count + maxTokens <= Int(llama_n_ctx(context)) else { throw Failure.tooLong }
 
         var limits: UnsafeMutablePointer<llama_sampler>?
@@ -92,11 +90,43 @@ public actor TextEngine {
         for step in 0..<maxTokens {
             try Task.checkCancellation()
             let token = try bestToken(limits)
-            if llama_vocab_is_eog(vocabulary, token) { return String(decoding: output, as: UTF8.self) }
+            if llama_vocab_is_eog(vocabulary, token) { return Self.withoutThoughts(String(decoding: output, as: UTF8.self)) }
             output += bytes(token)
             try decode([token], at: prompt.count + step)
         }
         throw Failure.tooLong
+    }
+
+    /// What stands before and after the text of the user, in the format that the model was trained on. A thinking phase is closed at once.
+    static func frame(system: String, template: String) -> (open: String, end: String) {
+        // Gemma 4, which llama.cpp does not know by its template.
+        if template.contains("<|turn>") {
+            return ("<|turn>system\n\(system)<turn|>\n<|turn>user\n", "<turn|>\n<|turn>model\n<|channel>thought\n<channel|>")
+        }
+        var (open, end) = ("<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n", "<|im_end|>\n<|im_start|>assistant\n")
+        if !template.isEmpty, !template.contains("<|im_start|>"), let known = knownFrame(system: system, template: template) { (open, end) = known }
+        if template.contains("<think>") { end += (end.contains("<think>") ? "" : "<think>\n\n") + "</think>\n\n" }
+        return (open, end)
+    }
+
+    /// The formats that llama.cpp knows, such as those of Llama, Mistral, Gemma 3 and Phi.
+    private static func knownFrame(system: String, template: String) -> (open: String, end: String)? {
+        let mark = "⁂⁂⁂"
+        let parts = ["system", system, "user", mark].map { strdup($0) }
+        defer { parts.forEach { free($0) } }
+        let messages = [llama_chat_message(role: parts[0], content: parts[1]), llama_chat_message(role: parts[2], content: parts[3])]
+        var text = [CChar](repeating: 0, count: 2 * system.utf8.count + 2_048)
+        let length = llama_chat_apply_template(template, messages, messages.count, true, &text, Int32(text.count))
+        guard length > 0, length < text.count else { return nil }
+        let frame = String(decoding: text.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
+        guard let place = frame.range(of: mark, options: .backwards) else { return nil }
+        return (String(frame[..<place.lowerBound]), String(frame[place.upperBound...]))
+    }
+
+    /// Some models think aloud, although the phase was closed.
+    static func withoutThoughts(_ answer: String) -> String {
+        guard let end = answer.range(of: "</think>", options: .backwards) else { return answer }
+        return answer[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The most likely next token that `limits` allows.

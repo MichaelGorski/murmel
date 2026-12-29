@@ -10,11 +10,11 @@ private struct Case: Decodable {
     let not: [String]
 }
 
-func benchText(_ file: URL) async throws {
+func benchText(_ file: URL, _ model: URL) async throws {
     let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
     let clock = ContinuousClock()
     let loadStart = clock.now
-    let engine = try TextEngine()
+    let engine = try TextEngine(model)
     print("loaded in \(clock.now - loadStart)")
     _ = await Cleanup.run("Test.", on: engine)  // the first run prepares the GPU
 

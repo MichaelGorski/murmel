@@ -10,7 +10,13 @@ func samples(_ url: URL) throws -> [Float] {
     return Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
 }
 
-func benchAudio(_ model: SpeechEngine.Model, _ folder: URL) async throws {
+/// One of the app's own models by name, or the file of a Whisper model.
+func speech(_ model: String) async throws -> SpeechEngine {
+    if let model = SpeechEngine.Model(rawValue: model) { return try await SpeechEngine(model) }
+    return try SpeechEngine(file: URL(filePath: model))
+}
+
+func benchAudio(_ model: String, _ folder: URL) async throws {
     let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
     var references: [String: String] = [:]
@@ -23,8 +29,8 @@ func benchAudio(_ model: SpeechEngine.Model, _ folder: URL) async throws {
 
     let clock = ContinuousClock()
     let loadStart = clock.now
-    let engine = try await SpeechEngine(model)
-    print("loaded \(model.rawValue) in \(clock.now - loadStart)")
+    let engine = try await speech(model)
+    print("loaded \(model) in \(clock.now - loadStart)")
 
     var errors = 0, words = 0
     for file in files where file.pathExtension == "wav" {

@@ -386,7 +386,10 @@ import os
             let keep = await Preferences.shared.keepsSound
             let language = await Preferences.shared.summaryLanguage
             try MeetingProcessor.storeSound(meeting, keep: keep, progress: progress)
-            if meeting.summary == nil { try await MeetingProcessor.summarize(meeting, language: language.isEmpty ? nil : language, progress: progress) }
+            if meeting.summary == nil {
+                try await MeetingProcessor.summarize(
+                    meeting, language: language.isEmpty ? nil : language, model: Preferences.shared.writingFile, progress: progress)
+            }
         }
     }
 
@@ -395,7 +398,7 @@ import os
     func summarizeAgain(_ meeting: Meeting, language: String? = nil) {
         unwritten[meeting.folder] = .some(language)
         work(on: meeting) { progress in
-            try await MeetingProcessor.summarize(meeting, language: language, progress: progress)
+            try await MeetingProcessor.summarize(meeting, language: language, model: Preferences.shared.writingFile, progress: progress)
             await MainActor.run { _ = self.unwritten.removeValue(forKey: meeting.folder) }
         }
     }

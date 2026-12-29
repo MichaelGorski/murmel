@@ -6,6 +6,8 @@ public enum Folders {
     public static let home = URL(filePath: String(cString: getpwuid(getuid()).pointee.pw_dir), directoryHint: .isDirectory)
     /// Read only for the app. Filled by scripts/fetch-models.sh.
     public static let models = home.appending(path: "Library/Application Support/Murmel/Models", directoryHint: .isDirectory)
+    /// Models that the user added. In the sandbox this is inside the container of the app.
+    public static let customModels = URL.applicationSupportDirectory.appending(path: "Murmel/Custom Models", directoryHint: .isDirectory)
     /// Everything the user said, as plain files.
     public static let library = home.appending(path: "Documents/Murmel", directoryHint: .isDirectory)
 }

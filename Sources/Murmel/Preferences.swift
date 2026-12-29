@@ -20,13 +20,18 @@ import SwiftUI
 
     static let shared = Preferences(.standard)
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let isInstalled: (SpeechEngine.Model) -> Bool
 
-    init(_ defaults: UserDefaults) {
+    init(_ defaults: UserDefaults, isInstalled: @escaping (SpeechEngine.Model) -> Bool = { $0.isInstalled() }) {
         self.defaults = defaults
+        self.isInstalled = isInstalled
+        func model(_ key: String, _ models: [SpeechEngine.Model]) -> SpeechEngine.Model {
+            if let model = SpeechEngine.Model(rawValue: read(key, "")), isInstalled(model) { model } else { Self.first(models, isInstalled) }
+        }
         func read<Value>(_ key: String, _ standard: Value) -> Value { defaults.object(forKey: key) as? Value ?? standard }
         look = Look(rawValue: read("look", "")) ?? .system
         dictationKey = DictationKey(rawValue: read("dictationKey", "")) ?? .function
-        speechModel = SpeechEngine.Model(rawValue: read("speechModel", "")) ?? .nano
+        speechModel = model("speechModel", SpeechEngine.Model.builtIn)
         microphone = read("microphone", "")
         playsSounds = read("playsSounds", true)
         mutesSound = read("mutesSound", false)
@@ -35,7 +40,9 @@ import SwiftUI
         autoTransform = UUID(uuidString: read("autoTransform", ""))
         showsBar = read("showsBar", true)
         barEdge = BarEdge(rawValue: read("barEdge", "")) ?? .bottom
-        meetingModel = SpeechEngine.Model(rawValue: read("meetingModel", "")) ?? .large
+        meetingModel = model("meetingModel", SpeechEngine.Model.builtInForMeetings)
+        cleanupModel = read("cleanupModel", "")
+        writingModel = read("writingModel", "")
         keepsSound = read("keepsSound", true)
         offersNotes = read("offersNotes", true)
         remindsOfMeetings = read("remindsOfMeetings", true)
@@ -51,10 +58,39 @@ import SwiftUI
         }
     }
 
-    // Dictation
-    var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
+    // Models
     /// Also writes the live captions of a meeting.
     var speechModel: SpeechEngine.Model { didSet { defaults.set(speechModel.rawValue, forKey: "speechModel") } }
+    /// For the final transcript of a meeting, which needs the time of every word.
+    var meetingModel: SpeechEngine.Model { didSet { defaults.set(meetingModel.rawValue, forKey: "meetingModel") } }
+    /// The id of a `CustomModel`; empty for the one of the app.
+    var cleanupModel: String { didSet { defaults.set(cleanupModel, forKey: "cleanupModel") } }
+    /// The same for summaries, transforms and questions.
+    var writingModel: String { didSet { defaults.set(writingModel, forKey: "writingModel") } }
+
+    var cleanupFile: URL { Self.file(cleanupModel, or: TextEngine.cleanupModel) }
+    var writingFile: URL { Self.file(writingModel, or: TextEngine.summaryModel) }
+
+    /// Whatever used this model goes back to the one of the app.
+    func forget(_ model: CustomModel) {
+        if speechModel == .custom(model.id) { speechModel = Self.first(SpeechEngine.Model.builtIn, isInstalled) }
+        if meetingModel == .custom(model.id) { meetingModel = Self.first(SpeechEngine.Model.builtInForMeetings, isInstalled) }
+        if cleanupModel == model.id { cleanupModel = "" }
+        if writingModel == model.id { writingModel = "" }
+    }
+
+    /// Not everyone has all models on the Mac.
+    private static func first(_ models: [SpeechEngine.Model], _ isInstalled: (SpeechEngine.Model) -> Bool) -> SpeechEngine.Model {
+        models.first(where: isInstalled) ?? models[0]
+    }
+
+    private static func file(_ id: String, or standard: URL) -> URL {
+        let file = CustomModels().file(id)
+        return !id.isEmpty && FileManager.default.fileExists(atPath: file.path) ? file : standard
+    }
+
+    // Dictation
+    var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
     /// The id of an `InputDevice`; empty for the one macOS uses.
     var microphone: String { didSet { defaults.set(microphone, forKey: "microphone") } }
     var playsSounds: Bool { didSet { defaults.set(playsSounds, forKey: "playsSounds") } }
@@ -70,8 +106,6 @@ import SwiftUI
     var barEdge: BarEdge { didSet { defaults.set(barEdge.rawValue, forKey: "barEdge") } }
 
     // Meetings
-    /// One of `SpeechEngine.Model.forMeetings`, for the final transcript.
-    var meetingModel: SpeechEngine.Model { didSet { defaults.set(meetingModel.rawValue, forKey: "meetingModel") } }
     var keepsSound: Bool { didSet { defaults.set(keepsSound, forKey: "keepsSound") } }
     var offersNotes: Bool { didSet { defaults.set(offersNotes, forKey: "offersNotes") } }
     var remindsOfMeetings: Bool { didSet { defaults.set(remindsOfMeetings, forKey: "remindsOfMeetings") } }

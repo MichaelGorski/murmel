@@ -65,7 +65,7 @@ private func languages(_ current: String, _ heard: (german: Float, english: Floa
 @Test func aModelThatIsMissingOrBrokenIsNamed() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "models-\(UUID())", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: folder) }
-    for model in SpeechEngine.Model.allCases {
+    for model in SpeechEngine.Model.builtIn {
         #expect(!model.isInstalled(in: folder))
         await #expect(throws: SpeechEngine.Failure.self) { try await SpeechEngine(model, modelsFolder: folder) }
     }

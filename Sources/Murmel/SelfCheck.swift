@@ -79,7 +79,7 @@ import MurmelCore
         report("known voice", guesses == ["Known Voice"], guesses.formatted())
 
         start = .now
-        try await MeetingProcessor.summarize(first) { _ in }
+        try await MeetingProcessor.summarize(first, model: Preferences.shared.writingFile) { _ in }
         report("summary", first.summary != nil, "\(ContinuousClock.now - start), title: \(first.info?.title ?? "")")
         if let transcript = first.transcript, let summary = first.summary { print(summary.markdown(transcript)) }
     }

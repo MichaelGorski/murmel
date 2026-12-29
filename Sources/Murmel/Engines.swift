@@ -1,11 +1,12 @@
+import Foundation
 import MurmelCore
 
-/// Loads each model once, on first use. The two for dictation stay ready until another one is chosen; the large one goes after a while without work,
-/// because it needs about as much memory as everything else together.
+/// Loads each model that the user chose once, on first use. The two for dictation stay ready until another one is chosen; the large
+/// one goes after a while without work, because it needs about as much memory as everything else together.
 actor Engines {
     private var speechTask: (model: SpeechEngine.Model, task: Task<SpeechEngine, any Error>)?
-    private var cleanupTask: Task<TextEngine, any Error>?
-    private var largeTask: Task<TextEngine, any Error>?
+    private var cleanupTask: (file: URL, task: Task<TextEngine, any Error>)?
+    private var largeTask: (file: URL, task: Task<TextEngine, any Error>)?
     private var largeUses = 0
     private static let patience = Duration.seconds(300)
 
@@ -25,18 +26,22 @@ actor Engines {
     }
 
     func cleanup() async throws -> TextEngine {
-        let task = cleanupTask ?? Task { try TextEngine() }
-        cleanupTask = task
+        let file = await Preferences.shared.cleanupFile
+        let known = cleanupTask?.file == file ? cleanupTask?.task : nil
+        let task = known ?? Task { try TextEngine(file) }
+        cleanupTask = (file, task)
         do { return try await task.value } catch {
-            cleanupTask = nil
+            if cleanupTask?.file == file { cleanupTask = nil }
             throw error
         }
     }
 
     /// For transforms and questions. Asking for it early hides the three seconds it takes to load.
     @discardableResult func large() async throws -> TextEngine {
-        let task = largeTask ?? Task { try TextEngine(TextEngine.summaryModel, contextTokens: Ask.contextTokens) }
-        largeTask = task
+        let file = await Preferences.shared.writingFile
+        let known = largeTask?.file == file ? largeTask?.task : nil
+        let task = known ?? Task { try TextEngine(file, contextTokens: Ask.contextTokens) }
+        largeTask = (file, task)
         largeUses += 1
         let use = largeUses
         Task {
@@ -45,7 +50,7 @@ actor Engines {
             if use == largeUses { largeTask = nil }
         }
         do { return try await task.value } catch {
-            largeTask = nil
+            if largeTask?.file == file { largeTask = nil }
             throw error
         }
     }
