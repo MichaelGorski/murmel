@@ -205,7 +205,7 @@ import os
         let writer = try TrackWriter(meeting.recording(track), start: clock)
         let engines = engines
         let captions = LiveCaptions(
-            speaker: track == .me ? 0 : 1, transcribe: { try await engines.speech().transcribe($0) },
+            speaker: track == .me ? 0 : 1, transcribe: { try await engines.speech(Preferences.shared.speechModel).transcribe($0) },
             onTurn: { [weak self] in await self?.heard($0) })
         let (stream, continuation) = AsyncStream<Piece>.makeStream()
         let task = Task.detached {
@@ -378,7 +378,8 @@ import os
     func finishWork(on meeting: Meeting) {
         work(on: meeting) { progress in
             if meeting.transcript == nil {
-                try await MeetingProcessor.transcribe(meeting, owner: Self.owner, progress: progress)
+                let model = await Preferences.shared.meetingModel
+                try await MeetingProcessor.transcribe(meeting, owner: Self.owner, model: model, progress: progress)
                 await self.changed(meeting)
             }
             let keep = await Preferences.shared.keepsSound

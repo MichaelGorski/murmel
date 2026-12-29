@@ -242,11 +242,17 @@ import os
             while !Permission.insertion.isGranted { try? await Task.sleep(for: .seconds(1)) }
             ownsGlobe = globe.start()
         }
+        // Now, and again whenever another model is chosen.
+        for await model in Observations({ [preferences] in preferences.speechModel }) { await load(model) }
+    }
+
+    private func load(_ model: SpeechEngine.Model) async {
+        status = .loading
         let start = ContinuousClock.now
         do {
-            try await engines.warmUp()
+            try await engines.warmUp(model)
             status = .ready
-            Logger(subsystem: "Murmel", category: "app").notice("Ready after \(ContinuousClock.now - start, privacy: .public)")
+            Logger(subsystem: "Murmel", category: "app").notice("\(model.name, privacy: .public) ready after \(ContinuousClock.now - start, privacy: .public)")
         } catch {
             status = .failed(error.localizedDescription)
             Logger(subsystem: "Murmel", category: "app").error("Not ready: \(error.localizedDescription, privacy: .public)")
@@ -295,7 +301,7 @@ extension DictationController.Tools {
 
     @MainActor static func real(engines: Engines, language: Language, preferences: Preferences, meetings: MeetingController, notes: Notes) -> Self {
         .init(
-            transcribe: { try await engines.speech().transcribe($0) },
+            transcribe: { try await engines.speech(preferences.speechModel).transcribe($0) },
             clean: { text, words in
                 guard let engine = try? await engines.cleanup() else { return text }
                 return await Cleanup.run(text, words: words, on: engine)

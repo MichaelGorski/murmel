@@ -10,6 +10,16 @@ Private dictation, meeting notes and notes for this Mac, in German and English. 
 - Say "neue Zeile", "new paragraph", "Komma", "erstens … zweitens …". After a short pause, "press enter" or "Enter drücken" sends the message.
 - If you switch to another app before the text is ready, it is only copied. Press ⌘V where you want it.
 
+Settings > Dictation chooses the speech model, Settings > Meetings the one for the final transcript:
+
+| Model | Words wrong, German / English | On the disk |
+|---|---:|---:|
+| **TinyASR** (default) | 8.7 / 8.7 % | 80 MB |
+| Cohere Nano, not for final transcripts | 3.5 / 4.1 % | 0.8 GB |
+| Cohere Large | 3.2 / 2.9 % | 8.4 GB |
+
+TinyASR is the fastest, and the only one that follows when you change between German and English in one dictation.
+
 While Murmel runs, fn no longer opens the emoji window of macOS (⌃⌘Space still does). fn with an arrow or another key works as before: another key within the first second cancels the dictation. Settings > Shortcuts offers other keys, such as right Option.
 
 | Keys | |
@@ -80,5 +90,7 @@ scripts/verify-offline.sh   # proves that connections fail while the models work
 ```
 
 To install, quit Murmel and copy `dist/Murmel.app` to `/Applications`. The permissions stay, because the signature stays the same.
+
+TinyASR is a Rust library. It is built already (`Vendor/TinyASR.xcframework`, Apache License 2.0); only for another version run `scripts/build-tinyasr.sh`, which needs Rust.
 
 Measurements are in [docs/benchmarks.md](docs/benchmarks.md), the design and its reasons in [docs/plans/2026-12-25-murmel.md](docs/plans/2026-12-25-murmel.md) and [docs/plans/2026-12-25-flow.md](docs/plans/2026-12-25-flow.md).

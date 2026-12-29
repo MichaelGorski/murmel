@@ -40,13 +40,13 @@ import MurmelCore
     }
 
     private static func checkDictation(_ sound: Data) async throws {
-        let engines = Engines()
+        let engines = Engines(), model = Preferences.shared.speechModel
         var start = ContinuousClock.now
-        try await engines.warmUp()
-        report("models", true, "ready after \(ContinuousClock.now - start)")
+        try await engines.warmUp(model)
+        report("models", true, "\(model.name) ready after \(ContinuousClock.now - start)")
         guard !sound.isEmpty else { return }
         start = .now
-        let raw = try await engines.speech().transcribe(WaveFile.samples(pcm: sound))
+        let raw = try await engines.speech(model).transcribe(WaveFile.samples(pcm: sound))
         let text = await Cleanup.run(raw, on: try await engines.cleanup())
         report("dictation", !text.isEmpty, "\(ContinuousClock.now - start) \(raw) -> \(text)")
     }
@@ -61,10 +61,11 @@ import MurmelCore
         }
 
         let first = try record()
+        let model = Preferences.shared.meetingModel
         var start = ContinuousClock.now
-        try await MeetingProcessor.transcribe(first, owner: "Me", library: library) { _ in }
+        try await MeetingProcessor.transcribe(first, owner: "Me", model: model, library: library) { _ in }
         let speakers = first.transcript?.speakers ?? []
-        report("transcript", !speakers.isEmpty, "\(ContinuousClock.now - start), \(speakers.count) speakers, \(first.transcript?.turns.count ?? 0) turns")
+        report("transcript", !speakers.isEmpty, "\(model.name), \(ContinuousClock.now - start), \(speakers.count) speakers, \(first.transcript?.turns.count ?? 0) turns")
 
         try MeetingProcessor.storeSound(first, keep: true) { _ in }
         let size = (try? first.audio.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -73,7 +74,7 @@ import MurmelCore
         // A voice that got a name is recognised in the next meeting.
         try first.rename(speakers.first?.id ?? 1, to: "Known Voice", library: library)
         let second = try record()
-        try await MeetingProcessor.transcribe(second, owner: "Me", library: library) { _ in }
+        try await MeetingProcessor.transcribe(second, owner: "Me", model: model, library: library) { _ in }
         let guesses = second.transcript?.speakers.compactMap { $0.guess?.source == .voice ? $0.guess?.name : nil } ?? []
         report("known voice", guesses == ["Known Voice"], guesses.formatted())
 

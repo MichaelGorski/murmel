@@ -191,12 +191,42 @@ private struct ShortcutSettings: View {
     }
 }
 
+/// Which model turns speech into text. One that is not on this Mac cannot be chosen, because the app has no network.
+private struct SpeechModelRow: View {
+    let models: [SpeechEngine.Model]
+    @Binding var selection: SpeechEngine.Model
+
+    var body: some View {
+        SettingRow(title: "Speech model", detail: detail) {
+            Picker("Speech model", selection: $selection) {
+                ForEach(models, id: \.self) { model in
+                    let isInstalled = model.isInstalled()
+                    Text(isInstalled ? model.name : "\(model.name) (not installed)").tag(model).selectionDisabled(!isInstalled)
+                }
+            }
+            .labelsHidden().fixedSize()
+        }
+    }
+
+    /// Measured, see docs/benchmarks.md.
+    private var detail: String {
+        switch selection {
+        case .tiny: "The fastest and smallest. About 9 of 100 words are wrong."
+        case .nano: "A little slower. About 4 of 100 words are wrong."
+        case .large: "The most accurate, and the slowest. About 3 of 100 words are wrong."
+        }
+    }
+}
+
 private struct DictationSettings: View {
     let model: AppModel
     @State private var devices: [InputDevice] = []
 
     var body: some View {
         @Bindable var preferences = model.preferences
+        SettingsGroup(title: "Speech") {
+            SpeechModelRow(models: SpeechEngine.Model.allCases, selection: $preferences.speechModel)
+        }
         SettingsGroup(title: "Sound") {
             SettingRow(title: "Microphone", detail: missing ? "It is not connected, so Murmel uses the one of the Mac." : "Also for meetings.") {
                 Picker("Microphone", selection: $preferences.microphone) {
@@ -243,6 +273,7 @@ private struct MeetingSettings: View {
             SwitchRow(title: "Next meeting in the menu bar", isOn: $preferences.showsNextMeeting)
         }
         SettingsGroup(title: "Afterwards") {
+            SpeechModelRow(models: SpeechEngine.Model.forMeetings, selection: $preferences.meetingModel)
             SettingRow(title: "Language of the summary") {
                 Picker("Language", selection: $preferences.summaryLanguage) {
                     Text("As spoken").tag("")

@@ -13,7 +13,9 @@ public enum MeetingProcessor {
     public typealias Progress = @Sendable (Step) -> Void
 
     /// `owner` is the name of the person at this Mac.
-    public static func transcribe(_ meeting: Meeting, owner: String, library: URL = Folders.library, progress: Progress) async throws {
+    public static func transcribe(
+        _ meeting: Meeting, owner: String, model: SpeechEngine.Model, library: URL = Folders.library, progress: Progress
+    ) async throws {
         let me = try samples(meeting, .me), others = try samples(meeting, .others)
         progress(.voices)
         let speakers = try await SpeakerEngine()
@@ -21,7 +23,7 @@ public enum MeetingProcessor {
         let spans = Loudness.containsSpeech(others) ? try await speakers.spans(others) : []
 
         progress(.transcript(0))
-        let speech = try await SpeechEngine(.large)
+        let speech = try await SpeechEngine(model)
         let share = Double(mySpans.count) / Double(max(1, mySpans.count + spans.count))
         let myWords = try await speech.words(me, speech: mySpans.map(\.range)) { progress(.transcript($0 * share)) }
         let otherWords = try await speech.words(others, speech: spans.map(\.range)) {

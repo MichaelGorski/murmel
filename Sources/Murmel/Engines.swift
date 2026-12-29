@@ -1,19 +1,20 @@
 import MurmelCore
 
-/// Loads each model once, on first use. The two for dictation stay ready; the large one goes after a while without work,
+/// Loads each model once, on first use. The two for dictation stay ready until another one is chosen; the large one goes after a while without work,
 /// because it needs about as much memory as everything else together.
 actor Engines {
-    private var speechTask: Task<SpeechEngine, any Error>?
+    private var speechTask: (model: SpeechEngine.Model, task: Task<SpeechEngine, any Error>)?
     private var cleanupTask: Task<TextEngine, any Error>?
     private var largeTask: Task<TextEngine, any Error>?
     private var largeUses = 0
     private static let patience = Duration.seconds(300)
 
-    func speech() async throws -> SpeechEngine {
-        let task = speechTask ?? Task { try await SpeechEngine(.nano) }
-        speechTask = task
+    func speech(_ model: SpeechEngine.Model) async throws -> SpeechEngine {
+        let known = speechTask?.model == model ? speechTask?.task : nil
+        let task = known ?? Task { try await SpeechEngine(model) }
+        speechTask = (model, task)
         do { return try await task.value } catch {
-            speechTask = nil
+            if speechTask?.model == model { speechTask = nil }
             throw error
         }
     }
@@ -45,8 +46,8 @@ actor Engines {
     }
 
     /// Runs both once, because the first use after a start is slow.
-    func warmUp() async throws {
-        _ = try await speech().transcribe([Float](repeating: 0, count: SpeechEngine.sampleRate))
+    func warmUp(_ model: SpeechEngine.Model) async throws {
+        _ = try await speech(model).transcribe([Float](repeating: 0, count: SpeechEngine.sampleRate))
         _ = await Cleanup.run("Test.", on: try await cleanup())
     }
 }

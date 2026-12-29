@@ -26,6 +26,7 @@ import SwiftUI
         func read<Value>(_ key: String, _ standard: Value) -> Value { defaults.object(forKey: key) as? Value ?? standard }
         look = Look(rawValue: read("look", "")) ?? .system
         dictationKey = DictationKey(rawValue: read("dictationKey", "")) ?? .function
+        speechModel = SpeechEngine.Model(rawValue: read("speechModel", "")) ?? .tiny
         microphone = read("microphone", "")
         playsSounds = read("playsSounds", true)
         mutesSound = read("mutesSound", false)
@@ -34,6 +35,7 @@ import SwiftUI
         autoTransform = UUID(uuidString: read("autoTransform", ""))
         showsBar = read("showsBar", true)
         barEdge = BarEdge(rawValue: read("barEdge", "")) ?? .bottom
+        meetingModel = SpeechEngine.Model(rawValue: read("meetingModel", "")) ?? .tiny
         keepsSound = read("keepsSound", true)
         offersNotes = read("offersNotes", true)
         remindsOfMeetings = read("remindsOfMeetings", true)
@@ -51,6 +53,8 @@ import SwiftUI
 
     // Dictation
     var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
+    /// Also writes the live captions of a meeting.
+    var speechModel: SpeechEngine.Model { didSet { defaults.set(speechModel.rawValue, forKey: "speechModel") } }
     /// The id of an `InputDevice`; empty for the one macOS uses.
     var microphone: String { didSet { defaults.set(microphone, forKey: "microphone") } }
     var playsSounds: Bool { didSet { defaults.set(playsSounds, forKey: "playsSounds") } }
@@ -66,6 +70,8 @@ import SwiftUI
     var barEdge: BarEdge { didSet { defaults.set(barEdge.rawValue, forKey: "barEdge") } }
 
     // Meetings
+    /// One of `SpeechEngine.Model.forMeetings`, for the final transcript.
+    var meetingModel: SpeechEngine.Model { didSet { defaults.set(meetingModel.rawValue, forKey: "meetingModel") } }
     var keepsSound: Bool { didSet { defaults.set(keepsSound, forKey: "keepsSound") } }
     var offersNotes: Bool { didSet { defaults.set(offersNotes, forKey: "offersNotes") } }
     var remindsOfMeetings: Bool { didSet { defaults.set(remindsOfMeetings, forKey: "remindsOfMeetings") } }
