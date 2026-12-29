@@ -4,8 +4,11 @@ import MurmelCore
 
 /// `Murmel --check < speech.pcm` proves inside the sandbox that the models run and that the network does not.
 /// With `--check-meeting`, the samples are the other side of a call and go through everything that follows a meeting.
+/// `--check-model <file>` adds a Whisper or chat model as the settings do, dictates with it and removes it again.
 /// Reads 16 kHz mono 16 bit samples and exits with 1 when something is wrong.
 @MainActor enum SelfCheck {
+    enum Subject { case dictation, meeting, model(URL) }
+
     private static var failed = false
 
     private static func report(_ name: String, _ ok: Bool, _ detail: String) {
@@ -13,8 +16,7 @@ import MurmelCore
         if !ok { failed = true }
     }
 
-    static func run(meeting: Bool) async -> Never {
-
+    static func run(_ subject: Subject) async -> Never {
         let isSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
         report("sandbox", isSandboxed, isSandboxed ? "on" : "off")
         for (name, address, port) in [("internet", "1.1.1.1", 443), ("this Mac", "127.0.0.1", 80)] {
@@ -32,15 +34,32 @@ import MurmelCore
         }
         do {
             let sound = FileHandle.standardInput.readDataToEndOfFile()
-            if meeting { try await checkMeeting(sound) } else { try await checkDictation(sound) }
+            switch subject {
+            case .dictation: try await checkDictation(sound, Preferences.shared.speechModel)
+            case .meeting: try await checkMeeting(sound)
+            case .model(let file): try await checkModel(file, sound)
+            }
         } catch {
             report("models", false, error.localizedDescription)
         }
         exit(failed ? 1 : 0)
     }
 
-    private static func checkDictation(_ sound: Data) async throws {
-        let engines = Engines(), model = Preferences.shared.speechModel
+    private static func checkModel(_ file: URL, _ sound: Data) async throws {
+        let store = CustomModels(), start = ContinuousClock.now
+        let model = try await store.add(file)
+        defer { try? store.remove(model) }
+        report("added", store.all.contains(model), "\(model.name) for \(model.kind) after \(ContinuousClock.now - start)")
+        switch model.kind {
+        case .speech: try await checkDictation(sound, .custom(model.id))
+        case .text:
+            let raw = "um can we meet on Tuesday no wait on Thursday", text = await Cleanup.run(raw, on: try TextEngine(model.file))
+            report("cleanup", text != raw, "\(raw) -> \(text)")
+        }
+    }
+
+    private static func checkDictation(_ sound: Data, _ model: SpeechEngine.Model) async throws {
+        let engines = Engines()
         var start = ContinuousClock.now
         try await engines.warmUp(model)
         report("models", true, "\(model.name) ready after \(ContinuousClock.now - start)")
