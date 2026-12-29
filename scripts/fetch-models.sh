@@ -7,6 +7,10 @@ get() { uvx --from huggingface_hub hf download "$@"; }
 # The repositories also hold older exports of the same networks, which the app does not load.
 old=(--exclude '*.mlpackage/*' --exclude '*cohere_encoder.mlmodelc/*' --exclude '*cohere_encoder_v2.mlmodelc/*'
     --exclude '*external_v3*' --exclude '*external_v4*')
+# Speech: TinyASR in German and English (the default), and two more accurate models to choose in the settings.
+get TelegramMessenger/TinyASR --revision 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239 models/fr-de.tzf.gz models/en-es-it-pt.tzf.gz \
+    models/tinylid.bin.gz models/silero_vad.onnx.gz --local-dir "$models/tinyasr"
+gunzip -kf "$models"/tinyasr/models/*.gz
 get FluidInference/cohere-transcribe-2.0-nano-coreml --include 'q8/*' "${old[@]}" --local-dir "$models/cohere-nano"
 get OpenWhispr/openwhispr-text-edit-2b-GGUF openwhispr-text-edit-2b-v1-Q4_K_M.gguf --local-dir "$models/text"
 get unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf --local-dir "$models/text"

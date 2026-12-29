@@ -1,49 +1,84 @@
 import FluidAudio
 import Foundation
 
-/// Turns 16 kHz mono speech into text on the Neural Engine. Reads its model from disk and never downloads one.
+/// Turns 16 kHz mono speech into text. Reads its model from disk and never downloads one.
 public actor SpeechEngine {
     public enum Model: String, Sendable, CaseIterable {
-        /// Fast enough for dictation and live captions.
+        /// TinyASR: very small and fast, on the processor.
+        case tiny
+        /// Cohere Transcribe 2.0 Nano: more accurate, on the Neural Engine.
         case nano
-        /// The most accurate open German and English model; used for final meeting transcripts.
+        /// Cohere Transcribe 2.0: the most accurate open German and English model, and the slowest.
         case large
 
-        var folder: String { self == .nano ? "cohere-nano/q8" : "cohere-large/f16" }
-        var checkpoint: CohereAsrConfig.Model { self == .nano ? .transcribe2Nano : .transcribe2 }
+        /// The final transcript of a meeting needs the time of every word, which nano does not give.
+        public static let forMeetings = [tiny, large]
+
+        public var name: String {
+            switch self {
+            case .tiny: "TinyASR"
+            case .nano: "Cohere Nano"
+            case .large: "Cohere Large"
+            }
+        }
+
+        var folder: String {
+            switch self {
+            case .tiny: "tinyasr/models"
+            case .nano: "cohere-nano/q8"
+            case .large: "cohere-large/f16"
+            }
+        }
+
+        public func isInstalled(in modelsFolder: URL = Folders.models) -> Bool {
+            FileManager.default.fileExists(atPath: modelsFolder.appending(path: folder).path)
+        }
     }
 
     public enum Failure: Error, LocalizedError {
         case modelMissing(URL)
+        case modelBroken(String, String)
 
         public var errorDescription: String? {
             switch self {
             case .modelMissing(let url): "Speech model missing at \(url.path). Run scripts/fetch-models.sh."
+            case .modelBroken(let name, let reason): "The speech model \(name) cannot be used. Run scripts/fetch-models.sh. \(reason)"
             }
         }
     }
 
+    private enum Recogniser {
+        case tiny(TinyRecogniser)
+        case cohere(CoherePipeline, CoherePipeline.LoadedModels)
+    }
+
     public static let sampleRate = 16_000
 
-    private let pipeline = CoherePipeline()
-    private let models: CoherePipeline.LoadedModels
+    private let recogniser: Recogniser
 
     public init(_ model: Model, modelsFolder: URL = Folders.models) async throws {
         let folder = modelsFolder.appending(path: model.folder, directoryHint: .isDirectory)
-        guard FileManager.default.fileExists(atPath: folder.path) else { throw Failure.modelMissing(folder) }
-        models = try await CoherePipeline.loadModels(
-            encoderDir: folder, decoderDir: folder, vocabDir: folder,
-            model: model.checkpoint, wordTimestamps: model == .large)
+        guard model.isInstalled(in: modelsFolder) else { throw Failure.modelMissing(folder) }
+        if model == .tiny {
+            recogniser = .tiny(try TinyRecogniser(folder: folder))
+        } else {
+            recogniser = .cohere(CoherePipeline(), try await CoherePipeline.loadModels(
+                encoderDir: folder, decoderDir: folder, vocabDir: folder,
+                model: model == .nano ? .transcribe2Nano : .transcribe2, wordTimestamps: model == .large))
+        }
     }
 
     /// The language is detected from the audio, so German and English can be mixed freely.
     public func transcribe(_ samples: [Float]) async throws -> String {
-        let result = try await pipeline.transcribeLong(
-            audio: samples, models: models, language: nil, transcriptMode: .verbatim)
-        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch recogniser {
+        case .tiny(let tiny): return try tiny.words(samples).map(\.text).joined(separator: " ")
+        case .cohere(let pipeline, let models):
+            let result = try await pipeline.transcribeLong(audio: samples, models: models, language: nil, transcriptMode: .verbatim)
+            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
-    /// Every word with its time, for long recordings. `speech` says where somebody talks. Needs the large model.
+    /// Every word with its time, for long recordings. `speech` says where somebody talks. The nano model only estimates the times.
     public func words(
         _ samples: [Float], speech: [ClosedRange<TimeInterval>], progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> [Word] {
@@ -51,19 +86,28 @@ public actor SpeechEngine {
         var words: [Word] = []
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
-            let result = try await pipeline.transcribeLong(
-                audio: chunk.samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)
-            let timed = (result.wordTimings ?? []).map { Word($0.word, $0.startTime, $0.endTime) }
-            let found = Self.words(in: result.text, times: timed, length: Double(chunk.samples.count) / Double(Self.sampleRate))
-                .map { SpeechChunks.restore($0, in: chunk) }
+            let (found, areTimed) = try await timedWords(chunk.samples)
+            let restored = found.map { SpeechChunks.restore($0, in: chunk) }
             // Estimated times can fall into a pause, so they say nothing about invented words.
-            words += timed.isEmpty ? found : found.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) }
+            words += areTimed ? restored.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) } : restored
             progress(Double(index + 1) / Double(chunks.count))
         }
         return words
     }
 
-    /// The model gives no time for signs such as "€" and "%", and in rare cases for nothing at all. No word may get lost.
+    /// The words of one chunk, and whether their times were heard or only estimated.
+    private func timedWords(_ samples: [Float]) async throws -> (words: [Word], areTimed: Bool) {
+        switch recogniser {
+        case .tiny(let tiny): return (try tiny.words(samples), true)
+        case .cohere(let pipeline, let models):
+            let result = try await pipeline.transcribeLong(
+                audio: samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)
+            let timed = (result.wordTimings ?? []).map { Word($0.word, $0.startTime, $0.endTime) }
+            return (Self.words(in: result.text, times: timed, length: Double(samples.count) / Double(Self.sampleRate)), !timed.isEmpty)
+        }
+    }
+
+    /// Cohere gives no time for signs such as "€" and "%", and in rare cases for nothing at all. No word may get lost.
     static func words(in text: String, times: [Word], length: TimeInterval) -> [Word] {
         let parts = text.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !times.isEmpty else {
