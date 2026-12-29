@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Murmel: private dictation and meeting notes for the Mac</title>
+<meta name="description" content="Speak instead of type, in any app. Murmel is free, open source and unable to go online: everything you say stays on your Mac.">
+<meta property="og:title" content="Murmel: private dictation and meeting notes for the Mac">
+<meta property="og:description" content="Free, open source and unable to go online. Everything you say stays on your Mac.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://michaelgorski.github.io/murmel/">
+<meta property="og:image" content="https://michaelgorski.github.io/murmel/images/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="images/icon.png">
+<link rel="canonical" href="https://michaelgorski.github.io/murmel/">
+<style>
+  :root {
+    --page: #fcfdfe; --desk: #f1f3f5; --card: #fff; --ink: #131a24; --quiet: #566273; --line: #dfe3e8;
+    --accent: #096694; --gone: #a83232; --navy: #0b2654; --deep: #071631; --teal: #1373a8; --aqua: #7fd9de;
+    --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #131518; --desk: #1c1f23; --card: #22262b; --ink: #edf1f5; --quiet: #a3adba; --line: #333940; --accent: #61ccdb; --gone: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.6 var(--sans); }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible { outline: 3px solid var(--aqua); outline-offset: 3px; border-radius: 6px; }
+  img { display: block; max-width: 100%; height: auto; }
+  .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+  h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -.015em; line-height: 1.12; text-wrap: balance; margin: 0; }
+  h2 { font-size: clamp(30px, 4vw, 44px); }
+  h2 + p { margin-top: 18px; }
+  p { margin: 0 0 16px; max-width: 62ch; text-wrap: pretty; }
+  section { padding-block: clamp(64px, 9vw, 112px); }
+
+  /* Hero */
+  .hero { background: radial-gradient(90% 120% at 88% 62%, var(--teal), transparent 62%), linear-gradient(120deg, var(--deep), var(--navy) 58%); color: #fff; padding-block: 0 clamp(150px, 23vw, 330px); overflow: hidden; position: relative; }
+  nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 22px; position: relative; }
+  nav a { color: #fff; text-decoration: none; font-weight: 500; font-size: 15.5px; }
+  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 19px; }
+  nav .brand img { width: 38px; height: 38px; }
+  nav .links { display: flex; gap: 26px; }
+  nav .links a:hover { text-decoration: underline; }
+  .hero h1 { font-size: clamp(44px, 7.4vw, 88px); margin-top: clamp(44px, 8vw, 96px); max-width: 11ch; position: relative; }
+  .hero h1 em { color: var(--aqua); }
+  .hero .lead { font-size: clamp(18px, 2vw, 21px); line-height: 1.5; max-width: 34em; margin: 26px 0 32px; color: #dbe6f1; position: relative; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 14px; position: relative; }
+  .button { display: inline-block; padding: 13px 24px; border-radius: 12px; font-weight: 600; text-decoration: none; background: #fff; color: var(--navy); }
+  .button:hover { background: #e4f3f6; }
+  .button.quiet { background: rgb(255 255 255 / .12); color: #fff; }
+  .button.quiet:hover { background: rgb(255 255 255 / .2); }
+  .marble { position: absolute; border-radius: 50%; background: radial-gradient(circle at 42% 70%, #5fd3db, var(--teal) 34%, var(--navy) 74%); box-shadow: 0 24px 50px rgb(0 0 0 / .35), inset 0 0 0 1.5px rgb(255 255 255 / .28); }
+  .marble::before { content: ""; position: absolute; inset: 5% 17% 60%; border-radius: 50%; background: linear-gradient(rgb(255 255 255 / .72), rgb(255 255 255 / 0)); }
+  .m1 { width: 300px; height: 300px; right: 7%; top: 120px; }
+  .m2 { width: 96px; height: 96px; right: 30%; top: 330px; }
+  .m3 { width: 62px; height: 62px; right: 5%; top: 430px; }
+  .wave { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 11px; }
+  .wave i { width: 14px; border-radius: 9px; background: #fff; height: calc(var(--h) * 1px); animation: speak 1.5s ease-in-out infinite alternate; animation-delay: calc(var(--n) * -.23s); }
+  @keyframes speak { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
+  .window { margin-top: calc(-1 * clamp(110px, 19vw, 275px)); position: relative; }
+  .window img, .shot { border-radius: clamp(8px, 1.2vw, 14px); box-shadow: 0 0 0 1px rgb(20 40 70 / .12), 0 30px 70px rgb(10 30 60 / .24); }
+
+  /* What was said and what is written */
+  .said { display: grid; gap: 14px; margin-top: 40px; max-width: 900px; }
+  .said div { padding: 24px 28px; border-radius: 16px; background: var(--desk); font-size: clamp(18px, 2.1vw, 22px); line-height: 1.5; }
+  .said div + div { background: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
+  .said small { display: block; font-size: 14px; color: var(--quiet); font-weight: 500; margin-bottom: 6px; }
+  .said del { color: var(--gone); text-decoration-thickness: 1.5px; }
+
+  .band { background: var(--desk); }
+  .two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+  .two.turned { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .two.turned > :first-child { order: 2; }
+  .plain { list-style: none; padding: 0; margin: 22px 0 0; }
+  .plain li { padding: 11px 0; border-top: 1px solid var(--line); }
+
+  .proof { background: var(--deep); color: #dbe6f1; }
+  .proof h2 { color: #fff; }
+  .proof .two { align-items: start; }
+  pre { margin: 0; font: 14px/1.75 var(--mono); overflow-x: auto; }
+  .proof pre { background: rgb(255 255 255 / .06); border-radius: 14px; padding: 22px 24px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); }
+  .proof b { color: var(--aqua); font-weight: 600; }
+  .proof a { color: var(--aqua); }
+
+  .scroll { overflow-x: auto; margin-top: 34px; }
+  table { border-collapse: collapse; width: 100%; font-size: 16px; line-height: 1.45; }
+  th, td { text-align: left; vertical-align: top; padding: 14px 18px 14px 0; border-top: 1px solid var(--line); }
+  thead th, thead td { border-top: 0; font-size: 17px; }
+  tbody th { font-weight: 500; color: var(--quiet); width: 21%; }
+  .compare { min-width: 760px; }
+  .compare td:nth-child(2) { font-weight: 600; }
+  .numbers td:not(:first-child), .numbers th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; padding-left: 14px; }
+  .note { font-size: 15px; color: var(--quiet); margin-top: 20px; }
+
+  .install pre { background: var(--desk); border-radius: 14px; padding: 24px 26px; margin-block: 28px; font-size: 15px; }
+  footer { border-top: 1px solid var(--line); padding-block: 34px 48px; font-size: 15px; color: var(--quiet); }
+  footer p { max-width: 80ch; }
+
+  @media (max-width: 900px) {
+    .two, .two.turned { grid-template-columns: minmax(0, 1fr); }
+    .two.turned > :first-child { order: 0; }
+    .m1 { width: 190px; height: 190px; right: -50px; top: 74px; opacity: .85; }
+    .wave { gap: 7px; } .wave i { width: 9px; height: calc(var(--h) * .63px); }
+    .m2 { display: none; } .m3 { top: 300px; right: 34px; }
+    .hero h1 { margin-top: 90px; }
+  }
+  @media (max-width: 520px) { nav .links a:not(:last-child) { display: none; } .m1 { width: 140px; height: 140px; right: -38px; } .wave { gap: 5px; } .wave i { width: 7px; height: calc(var(--h) * .45px); } .m3 { display: none; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .wave i { animation: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <span class="marble m1" aria-hidden="true"><span class="wave"><i style="--h:44;--n:1"></i><i style="--h:86;--n:4"></i><i style="--h:132;--n:2"></i><i style="--h:96;--n:6"></i><i style="--h:148;--n:3"></i><i style="--h:80;--n:5"></i><i style="--h:40;--n:7"></i></span></span>
+    <span class="marble m2" aria-hidden="true"></span><span class="marble m3" aria-hidden="true"></span>
+    <nav aria-label="Main">
+      <a class="brand" href="#top"><img src="images/icon.png" width="38" height="38" alt="">Murmel</a>
+      <span class="links"><a href="#compare">Compare</a><a href="#install">Install</a><a href="https://github.com/MichaelGorski/murmel">GitHub</a></span>
+    </nav>
+    <h1 id="top">Your voice <em>stays</em> on your Mac.</h1>
+    <p class="lead">Murmel turns what you say into clean text in any app, and your meetings into notes. It is free, open source, and unable to go online.</p>
+    <div class="buttons"><a class="button" href="#install">Install Murmel</a><a class="button quiet" href="https://github.com/MichaelGorski/murmel">Read the source</a></div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap window">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/home-dark.webp">
+      <img src="images/home.webp" width="1800" height="1190" alt="The main window of Murmel with the dictations, notes and meetings of a day">
+    </picture>
+  </div>
+
+  <section class="wrap">
+    <h2>Think out loud. Get what you <em>meant</em>.</h2>
+    <p>Hold fn, speak, let go. The text appears at the cursor, whatever app you are in. Fillers go, and when you change your mind halfway, only the end counts.</p>
+    <div class="said">
+      <div><small>You say</small><del>Um, so,</del> can we move the agency meeting to <del>Tuesday, uh no wait,</del> Thursday at 3 PM? And<del>, um,</del> please bring the invoice.</div>
+      <div><small>Murmel writes, after about half a second</small>Can we move the agency meeting to Thursday at 3 PM? And please bring the invoice.</div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap two">
+      <div>
+        <h2>Be in the meeting, not in your notes.</h2>
+        <p>Murmel hears both sides of a call without sending a bot into it. Afterwards it tells the voices apart and writes down what was decided.</p>
+        <ul class="plain">
+          <li>Every point links to the place where it was said.</li>
+          <li>Numbers that nobody said there are marked.</li>
+          <li>Ask one meeting, a project or everything, and get an answer with its sources.</li>
+        </ul>
+      </div>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="images/meeting-dark.webp">
+        <img class="shot" loading="lazy" src="images/meeting.webp" width="1800" height="1190" alt="A meeting with its summary, decisions and tasks, and the conversation beside it">
+      </picture>
+    </div>
+  </section>
+
+  <section class="proof">
+    <div class="wrap two">
+      <div>
+        <h2>Don’t trust it.<br>Check it.</h2>
+        <p>Murmel runs in the App Sandbox of macOS without the permission for the network. Every connection it might try is refused by the system, not by a promise.</p>
+        <p>There is no account, no telemetry and no server. What you say and write is a plain file in your Documents folder.</p>
+      </div>
+      <pre tabindex="0" aria-label="Output of the offline check">$ scripts/verify-offline.sh
+<b>ok</b>   sandbox: on
+<b>ok</b>   network, internet: Operation not permitted
+<b>ok</b>   network, this Mac: Operation not permitted
+<b>ok</b>   models: Cohere Nano ready after 0.59 seconds
+<b>ok</b>   dictation: 0.33 seconds</pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap two turned">
+      <div>
+        <h2>Bring your own model.</h2>
+        <p>Murmel comes with models that were measured, not guessed. Load any Whisper model for speech, also for other languages, or any GGUF chat model for the texts. Murmel tries a file out before it keeps it.</p>
+        <table class="numbers">
+          <thead><tr><th scope="col">Words wrong</th><th scope="col">German</th><th scope="col">English</th></tr></thead>
+          <tbody>
+            <tr><td>Cohere Large</td><td>3.2 %</td><td>2.9 %</td></tr>
+            <tr><td>Cohere Nano, the default</td><td>3.5 %</td><td>4.1 %</td></tr>
+            <tr><td>Whisper large-v3-turbo, added</td><td>4.2 %</td><td>4.1 %</td></tr>
+            <tr><td>TinyASR, the smallest</td><td>8.4 %</td><td>8.7 %</td></tr>
+          </tbody>
+        </table>
+        <p class="note">80 recordings of real speakers. <a href="https://github.com/MichaelGorski/murmel/blob/main/docs/benchmarks.md">All measurements</a></p>
+      </div>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="images/models-dark.webp">
+        <img class="shot" loading="lazy" src="images/models.webp" width="1560" height="1118" alt="Settings with one model for each task, and two models that the user added">
+      </picture>
+    </div>
+  </section>
+
+  <section class="band" id="compare">
+    <div class="wrap">
+      <h2>How it compares</h2>
+      <p>Murmel is for people who want one Mac app that keeps everything to itself. If you need Windows or a phone, take one of the others.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Comparison">
+        <table class="compare">
+          <thead><tr><td></td><th scope="col">Murmel</th><th scope="col">Wispr Flow</th><th scope="col">OpenWhispr</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Speech becomes text</th><td>on your Mac, always</td><td><a href="https://wisprflow.ai/data-controls">in the cloud</a></td><td>on your computer or in the cloud, as you choose</td></tr>
+            <tr><th scope="row">Can go online</th><td>no, macOS blocks it</td><td>yes</td><td>yes</td></tr>
+            <tr><th scope="row">Account</th><td>there is none</td><td>needed</td><td>optional, for sync and cloud</td></tr>
+            <tr><th scope="row">Price</th><td>free, without a paid plan</td><td><a href="https://wisprflow.ai/pricing">free up to a weekly limit, then $15 a month</a></td><td>free on the device, <a href="https://openwhispr.com/pricing">cloud plans from $8 a month</a></td></tr>
+            <tr><th scope="row">Source code</th><td>MIT</td><td>not published</td><td>MIT</td></tr>
+            <tr><th scope="row">Your own model files</th><td>Whisper and GGUF</td><td>not offered</td><td>not documented; a list of models, or your own server</td></tr>
+            <tr><th scope="row">Runs on</th><td>Mac only</td><td>Mac, Windows, iPhone, Android and more</td><td>Mac, Windows, Linux, iPhone, Android</td></tr>
+            <tr><th scope="row">Built with</th><td>Swift and SwiftUI</td><td>not stated</td><td>Electron</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">From the public pages of both products, read on 29 December 2026.</p>
+    </div>
+  </section>
+
+  <section class="wrap install" id="install">
+    <h2>Install</h2>
+    <p>You need a Mac with Apple silicon, macOS 27, Xcode 27 and <a href="https://docs.astral.sh/uv/">uv</a>, which downloads the models.</p>
+<pre tabindex="0" aria-label="Commands to install Murmel">git clone https://github.com/MichaelGorski/murmel.git
+cd murmel
+scripts/fetch-models.sh dictation    # 2.1 GB; "all" is 16.5 GB
+scripts/build-app.sh
+cp -R dist/Murmel.app /Applications/
+open /Applications/Murmel.app</pre>
+    <p>The built-in models are chosen for German and English. The <a href="https://github.com/MichaelGorski/murmel/blob/main/docs/handbook.md">handbook</a> explains everything else.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Murmel is under the <a href="https://github.com/MichaelGorski/murmel/blob/main/LICENSE">MIT License</a>. The models and libraries have <a href="https://github.com/MichaelGorski/murmel/blob/main/THIRD-PARTY.md">their own</a>. This page runs no script and loads nothing from anyone else.</p>
+    <p>An independent project. Wispr Flow and OpenWhispr are names of their owners, who have nothing to do with it.</p>
+  </div>
+</footer>
+</body>
+</html>

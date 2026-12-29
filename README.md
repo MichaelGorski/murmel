@@ -103,7 +103,10 @@ Murmel was built and measured on a Mac with 36 GB of memory. The writing model t
 
 ## Models, also your own
 
-<img src="docs/images/models.webp" width="760" alt="Settings with a model for each task and the models that the user added">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/models-dark.webp">
+  <img src="docs/images/models.webp" width="760" alt="Settings with a model for each task and the models that the user added">
+</picture>
 
 | Speech model | Words wrong, German / English | Size |
 |---|---:|---:|

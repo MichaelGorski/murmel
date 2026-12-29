@@ -189,6 +189,7 @@ private let pageSize = CGSize(width: 1180, height: 780)
         try file.close()
     }
     for page in SettingsPage.allCases { try await snapshot("settings-\(page.rawValue)", SettingsSheet(model: model, page: page, customModels: models)) }
+    try await snapshot("settings-models-dark", dark: true, SettingsSheet(model: model, page: .models, customModels: models))
     try await snapshot("settings-shortcuts-dark", dark: true, SettingsSheet(model: model, page: .shortcuts))
     let guess = Speaker(id: 2, guess: NameGuess(name: "Jonas", source: .introduction, quote: "Hi, I'm Jonas, I do the development."))
     try await snapshot("name", NameEditor(speaker: guess, attendees: ["Anna Weber", "Jonas Klein"]) { _ in })
