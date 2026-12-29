@@ -26,7 +26,7 @@ import SwiftUI
         func read<Value>(_ key: String, _ standard: Value) -> Value { defaults.object(forKey: key) as? Value ?? standard }
         look = Look(rawValue: read("look", "")) ?? .system
         dictationKey = DictationKey(rawValue: read("dictationKey", "")) ?? .function
-        speechModel = SpeechEngine.Model(rawValue: read("speechModel", "")) ?? .tiny
+        speechModel = SpeechEngine.Model(rawValue: read("speechModel", "")) ?? .nano
         microphone = read("microphone", "")
         playsSounds = read("playsSounds", true)
         mutesSound = read("mutesSound", false)
@@ -35,7 +35,7 @@ import SwiftUI
         autoTransform = UUID(uuidString: read("autoTransform", ""))
         showsBar = read("showsBar", true)
         barEdge = BarEdge(rawValue: read("barEdge", "")) ?? .bottom
-        meetingModel = SpeechEngine.Model(rawValue: read("meetingModel", "")) ?? .tiny
+        meetingModel = SpeechEngine.Model(rawValue: read("meetingModel", "")) ?? .large
         keepsSound = read("keepsSound", true)
         offersNotes = read("offersNotes", true)
         remindsOfMeetings = read("remindsOfMeetings", true)

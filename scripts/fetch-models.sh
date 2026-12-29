@@ -7,7 +7,7 @@ get() { uvx --from huggingface_hub hf download "$@"; }
 # The repositories also hold older exports of the same networks, which the app does not load.
 old=(--exclude '*.mlpackage/*' --exclude '*cohere_encoder.mlmodelc/*' --exclude '*cohere_encoder_v2.mlmodelc/*'
     --exclude '*external_v3*' --exclude '*external_v4*')
-# Speech: TinyASR in German and English (the default), and two more accurate models to choose in the settings.
+# Speech: TinyASR in German and English, to choose in the settings. The default is Cohere Nano, for final transcripts Cohere Large.
 get TelegramMessenger/TinyASR --revision 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239 models/fr-de.tzf.gz models/en-es-it-pt.tzf.gz \
     models/tinylid.bin.gz models/silero_vad.onnx.gz --local-dir "$models/tinyasr"
 gunzip -kf "$models"/tinyasr/models/*.gz

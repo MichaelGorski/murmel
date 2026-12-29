@@ -37,9 +37,9 @@ Nano through `murmel-bench audio nano`, 12 read recordings from FLEURS (6 German
 
 The large model through `murmel-bench audio large`, same recordings: 6 errors in 254 words, 0.9 to 1.1 s per recording. Its very first start takes about a minute.
 
-## The three speech models of Murmel 2.3
+## The three speech models
 
-Since 29 December 2026 TinyASR is the default, by Michael's wish; the settings offer the other two. `murmel-bench audio <tiny|nano|large>` with 80 recordings from FLEURS (the first 40 different sentences of the test sets de_de and en_us, real speakers), another spelling of a word or number counts as wrong:
+Nano is the default for dictation and live captions, Large for final transcripts, because they get fewer words wrong. TinyASR was the default in 2.3 only and stays in the settings; `murmel-bench` shows whether a later version of it catches up. `murmel-bench audio <tiny|nano|large>` with 80 recordings from FLEURS (the first 40 different sentences of the test sets de_de and en_us, real speakers), another spelling of a word or number counts as wrong:
 
 | Model | German, words wrong | English, words wrong | Median time | On the disk |
 |---|---:|---:|---:|---:|

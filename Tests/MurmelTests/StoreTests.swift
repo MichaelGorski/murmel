@@ -276,9 +276,9 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     defer { defaults.removePersistentDomain(forName: name) }
     let first = Preferences(defaults)
     #expect(first.dictationKey == .function && first.soundDays == 14 && first.playsSounds && !first.mutesSound && first.autoTransform == nil)
-    #expect(first.speechModel == .tiny && first.meetingModel == .tiny)
-    first.speechModel = .nano
-    first.meetingModel = .large
+    #expect(first.speechModel == .nano && first.meetingModel == .large)
+    first.speechModel = .tiny
+    first.meetingModel = .tiny
     first.dictationKey = .rightCommand
     first.soundDays = 0
     first.autoTransform = Transform.builtIn[0].id
@@ -288,10 +288,10 @@ private let sound = [Float](repeating: 0.1, count: 16_000)
     let second = Preferences(defaults)
     #expect(second.dictationKey == .rightCommand && second.soundDays == 0 && second.autoTransform == Transform.builtIn[0].id && second.barEdge == .left)
     #expect(second.closedBanners == ["home"] && !second.playsSounds)
-    #expect(second.speechModel == .nano && second.meetingModel == .large)
+    #expect(second.speechModel == .tiny && second.meetingModel == .tiny)
     // A model that a later version no longer has.
     defaults.set("gone", forKey: "speechModel")
-    #expect(Preferences(defaults).speechModel == .tiny)
+    #expect(Preferences(defaults).speechModel == .nano)
     second.autoTransform = nil
     #expect(Preferences(defaults).autoTransform == nil)
 }

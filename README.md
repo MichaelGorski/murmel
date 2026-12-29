@@ -14,9 +14,9 @@ Settings > Dictation chooses the speech model, Settings > Meetings the one for t
 
 | Model | Words wrong, German / English | On the disk |
 |---|---:|---:|
-| **TinyASR** (default) | 8.4 / 8.7 % | 80 MB |
-| Cohere Nano, not for final transcripts | 3.5 / 4.1 % | 0.8 GB |
-| Cohere Large | 3.2 / 2.9 % | 8.4 GB |
+| **Cohere Nano** (default for dictation and live captions) | 3.5 / 4.1 % | 0.8 GB |
+| **Cohere Large** (default for final transcripts) | 3.2 / 2.9 % | 8.4 GB |
+| TinyASR | 8.4 / 8.7 % | 80 MB |
 
 TinyASR is the fastest, and the only one that follows when you change between German and English in one dictation.
 
