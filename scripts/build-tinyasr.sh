@@ -11,6 +11,8 @@ git -C "$work/source" remote add origin https://github.com/dkaraush/tinyasr.git
 git -C "$work/source" sparse-checkout set --no-cone /Cargo.toml /LICENSE /src/ /include/
 git -C "$work/source" fetch -q --depth 1 --filter=blob:none origin "$commit"
 git -C "$work/source" checkout -q FETCH_HEAD
+# Without the folders of this Mac in the library.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$work=/work"
 MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --features c-api --target aarch64-apple-darwin --manifest-path "$work/source/Cargo.toml"
 library="$work/source/target/aarch64-apple-darwin/release/libtinyasr.a"
 strip -S -x "$library"
