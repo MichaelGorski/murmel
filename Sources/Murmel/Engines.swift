@@ -19,6 +19,11 @@ actor Engines {
         }
     }
 
+    /// For the final transcript of a meeting. The dictation model is used when it is the same, so that no model is in memory twice.
+    func speech(forMeeting model: SpeechEngine.Model) async throws -> SpeechEngine {
+        speechTask?.model == model ? try await speech(model) : try await SpeechEngine(model)
+    }
+
     func cleanup() async throws -> TextEngine {
         let task = cleanupTask ?? Task { try TextEngine() }
         cleanupTask = task

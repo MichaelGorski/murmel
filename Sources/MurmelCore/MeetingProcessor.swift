@@ -12,9 +12,10 @@ public enum MeetingProcessor {
     }
     public typealias Progress = @Sendable (Step) -> Void
 
-    /// `owner` is the name of the person at this Mac.
+    /// `owner` is the name of the person at this Mac. `speech` gives the model that writes, once it is needed.
     public static func transcribe(
-        _ meeting: Meeting, owner: String, model: SpeechEngine.Model, library: URL = Folders.library, progress: Progress
+        _ meeting: Meeting, owner: String, library: URL = Folders.library,
+        speech: @Sendable () async throws -> SpeechEngine, progress: Progress
     ) async throws {
         let me = try samples(meeting, .me), others = try samples(meeting, .others)
         progress(.voices)
@@ -23,10 +24,10 @@ public enum MeetingProcessor {
         let spans = Loudness.containsSpeech(others) ? try await speakers.spans(others) : []
 
         progress(.transcript(0))
-        let speech = try await SpeechEngine(model)
+        let speech = try await speech()
         let share = Double(mySpans.count) / Double(max(1, mySpans.count + spans.count))
-        let myWords = try await speech.words(me, speech: mySpans.map(\.range)) { progress(.transcript($0 * share)) }
-        let otherWords = try await speech.words(others, speech: spans.map(\.range)) {
+        let myWords = try await speech.words(me, speech: mySpans.map(\.range), source: "meeting, me") { progress(.transcript($0 * share)) }
+        let otherWords = try await speech.words(others, speech: spans.map(\.range), source: "meeting, others") {
             progress(.transcript(share + $0 * (1 - share)))
         }
         let isRoom = try await hearsSeveralVoices(

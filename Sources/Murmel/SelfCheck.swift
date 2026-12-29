@@ -63,7 +63,7 @@ import MurmelCore
         let first = try record()
         let model = Preferences.shared.meetingModel
         var start = ContinuousClock.now
-        try await MeetingProcessor.transcribe(first, owner: "Me", model: model, library: library) { _ in }
+        try await MeetingProcessor.transcribe(first, owner: "Me", library: library, speech: { try await SpeechEngine(model) }) { _ in }
         let speakers = first.transcript?.speakers ?? []
         report("transcript", !speakers.isEmpty, "\(model.name), \(ContinuousClock.now - start), \(speakers.count) speakers, \(first.transcript?.turns.count ?? 0) turns")
 
@@ -74,7 +74,7 @@ import MurmelCore
         // A voice that got a name is recognised in the next meeting.
         try first.rename(speakers.first?.id ?? 1, to: "Known Voice", library: library)
         let second = try record()
-        try await MeetingProcessor.transcribe(second, owner: "Me", model: model, library: library) { _ in }
+        try await MeetingProcessor.transcribe(second, owner: "Me", library: library, speech: { try await SpeechEngine(model) }) { _ in }
         let guesses = second.transcript?.speakers.compactMap { $0.guess?.source == .voice ? $0.guess?.name : nil } ?? []
         report("known voice", guesses == ["Known Voice"], guesses.formatted())
 

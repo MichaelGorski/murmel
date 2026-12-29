@@ -68,10 +68,11 @@ public actor SpeechEngine {
         }
     }
 
-    /// The language is detected from the audio, so German and English can be mixed freely.
-    public func transcribe(_ samples: [Float]) async throws -> String {
+    /// The language is detected from the audio. `source` names whose speech it is, because the next words of the same
+    /// person are probably in the same language.
+    public func transcribe(_ samples: [Float], source: String = "") async throws -> String {
         switch recogniser {
-        case .tiny(let tiny): return try tiny.words(samples).map(\.text).joined(separator: " ")
+        case .tiny(let tiny): return try tiny.words(samples, source: source).map(\.text).joined(separator: " ")
         case .cohere(let pipeline, let models):
             let result = try await pipeline.transcribeLong(audio: samples, models: models, language: nil, transcriptMode: .verbatim)
             return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,13 +81,13 @@ public actor SpeechEngine {
 
     /// Every word with its time, for long recordings. `speech` says where somebody talks. The nano model only estimates the times.
     public func words(
-        _ samples: [Float], speech: [ClosedRange<TimeInterval>], progress: @Sendable (Double) -> Void = { _ in }
+        _ samples: [Float], speech: [ClosedRange<TimeInterval>], source: String = "", progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> [Word] {
         let chunks = SpeechChunks.cut(samples, speech: speech)
         var words: [Word] = []
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
-            let (found, areTimed) = try await timedWords(chunk.samples)
+            let (found, areTimed) = try await timedWords(chunk.samples, source: source)
             let restored = found.map { SpeechChunks.restore($0, in: chunk) }
             // Estimated times can fall into a pause, so they say nothing about invented words.
             words += areTimed ? restored.filter { Loudness.isAudible(samples, from: $0.start, to: $0.end) } : restored
@@ -96,9 +97,9 @@ public actor SpeechEngine {
     }
 
     /// The words of one chunk, and whether their times were heard or only estimated.
-    private func timedWords(_ samples: [Float]) async throws -> (words: [Word], areTimed: Bool) {
+    private func timedWords(_ samples: [Float], source: String) async throws -> (words: [Word], areTimed: Bool) {
         switch recogniser {
-        case .tiny(let tiny): return (try tiny.words(samples), true)
+        case .tiny(let tiny): return (try tiny.words(samples, source: source), true)
         case .cohere(let pipeline, let models):
             let result = try await pipeline.transcribeLong(
                 audio: samples, models: models, language: nil, transcriptMode: .verbatim, skipSilentWindows: true)

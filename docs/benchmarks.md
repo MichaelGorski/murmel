@@ -43,13 +43,22 @@ Since 29 December 2026 TinyASR is the default, by Michael's wish; the settings o
 
 | Model | German, words wrong | English, words wrong | Median time | On the disk |
 |---|---:|---:|---:|---:|
-| TinyASR (c2e03f2, packs fr-de and en-es-it-pt) | 82/943 (8.7 %) | 74/854 (8.7 %) | 0.13 s, 0.08 s | 80 MB |
+| TinyASR (c2e03f2, packs fr-de and en-es-it-pt) | 79/943 (8.4 %) | 74/854 (8.7 %) | 0.13 s, 0.08 s | 80 MB |
 | Cohere Nano | 33/943 (3.5 %) | 35/854 (4.1 %) | 0.19 s, 0.15 s | 0.8 GB |
 | Cohere Large | 30/943 (3.2 %) | 25/854 (2.9 %) | 0.85 s, 0.72 s | 8.4 GB |
 
 TinyASR runs on the processor, needs 250 MB of memory and loads in 0.2 s. The others run on the Neural Engine, and their very first start takes 20 s to a minute.
 
-A TinyASR pack knows German or English, never both. A small model (tinylid) hears which one is spoken: in 432 clips of 2 to 20 s from the same recordings it was wrong 19 times, but never with more than 90 % of the likelihood. So Murmel keeps the last language until the other one is that clear, and decides again after every pause. A German, an English and a German sentence in one dictation: 0 of 30 words wrong; Cohere Nano leaves out the English one (13 of 30). A single English word in a German sentence stays with the German pack ("Friday" became "Freedy").
+A TinyASR pack knows German or English, never both. A small model (tinylid) hears which one is spoken: in 432 clips of 2 to 20 s from the same recordings it was wrong 19 times, but never with more than 90 % of the likelihood. So Murmel cuts at pauses, listens to every piece and takes the most likely order of languages, in which a change is as rare as one in six. The same recordings joined to long ones, German loud and English soft:
+
+| | Words wrong |
+|---|---:|
+| only German, 10 min | 77/943 (8.2 %) |
+| only English, 7 min | 72/854 (8.4 %) |
+| the language changes after every third sentence, 16 min | 139/1761 (7.9 %) |
+| after every sentence, 16 min | 247/1797 (13.7 %) |
+
+A German, an English and a German sentence in one dictation: 0 of 30 words wrong; Cohere Nano leaves out the English one (13 of 30). A single English word in a German sentence stays with the German pack ("Friday" became "Freedy"). An hour of speech takes about 40 s.
 
 The test meeting below as a call: TinyASR 20/268, 4 of 4 speakers, 23 of 23 turns; in one room with one microphone 50/268. The transcript takes 3 s once the models have been loaded before.
 

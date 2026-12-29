@@ -12,8 +12,8 @@ final class TinyRecogniser {
     private var listener: OpaquePointer?
     /// The places of the languages among all that the listener knows.
     private var places: [String: Int] = [:]
-    /// Of the last clear speech. A lone "Ja" is too short to tell the language.
-    private var language = packs[0].0
+    /// The last language of every source of sound. A lone "Ja" is too short to tell.
+    private var last: [String: String] = [:]
 
     init(folder: URL) throws {
         let voice = folder.appending(path: "silero_vad.onnx")
@@ -41,13 +41,12 @@ final class TinyRecogniser {
     }
 
     /// Every word with its time. Between two pauses the language can change.
-    func words(_ samples: [Float]) throws -> [Word] {
-        language = Self.language(after: language, heard: likelihoods(samples))
+    func words(_ samples: [Float], source: String) throws -> [Word] {
         let pieces = Self.pieces(samples)
-        guard pieces.count > 1 else { return try words(samples, in: language) }
+        let languages = Self.languages(after: last[source] ?? Self.packs[0].0, heard: pieces.map { likelihoods(Array(samples[$0])) })
+        last[source] = languages.last
         var runs: [(language: String, range: Range<Int>)] = []
-        for piece in pieces {
-            language = Self.language(after: language, heard: likelihoods(Array(samples[piece])))
+        for (piece, language) in zip(pieces, languages) {
             if let last = runs.last, last.language == language {
                 runs[runs.count - 1].range = last.range.lowerBound..<piece.upperBound
             } else {
@@ -56,7 +55,11 @@ final class TinyRecogniser {
         }
         return try runs.flatMap { run in
             let start = Double(run.range.lowerBound) / Double(SpeechEngine.sampleRate)
-            return try words(Array(samples[run.range]), in: run.language).map { Word($0.text, $0.start + start, $0.end + start) }
+            let sound = Array(samples[run.range])
+            var words = try words(sound, in: run.language)
+            // A short word of another language is nothing at all to a pack.
+            for (other, _) in Self.packs where words.isEmpty && other != run.language { words = try self.words(sound, in: other) }
+            return words.map { Word($0.text, $0.start + start, $0.end + start) }
         }
     }
 
@@ -96,41 +99,56 @@ final class TinyRecogniser {
 
     /// How much the speech sounds like each language; empty without speech.
     private func likelihoods(_ samples: [Float]) -> [String: Float] {
-        var speech = [Float](repeating: 0, count: samples.count)
-        let count = Int(tinylid_speech(listener, samples, samples.count, &speech))
+        // The listener takes in half a minute of speech at most.
+        let length = min(samples.count, 60 * SpeechEngine.sampleRate)
+        var speech = [Float](repeating: 0, count: length)
+        let count = Int(tinylid_speech(listener, samples, length, &speech))
         var all = [Float](repeating: 0, count: Int(tinylid_num_languages(listener)))
         guard count > 0, tinylid_predict_parallel(listener, speech, count, UInt32(SpeechEngine.sampleRate), 0, &all) == 0 else { return [:] }
         return places.filter { place in Self.packs.contains { $0.0 == place.key } }.mapValues { all[$0] }
     }
 
-    /// Stays with the language until another one is clear. In 432 clips of real speech the listener was wrong 19 times,
-    /// but never with nine tenths of the likelihood.
-    static func language(after current: String, heard: [String: Float]) -> String {
-        guard let best = heard.max(by: { $0.value < $1.value }), best.value >= 0.9 * heard.values.reduce(0, +), best.value > 0 else { return current }
-        return best.key
+    /// The most likely language of every piece, when the language changes one time in six. So a piece that is hard to
+    /// tell goes with its neighbours. Measured with real speech, see docs/benchmarks.md.
+    static func languages(after current: String, heard: [[String: Float]]) -> [String] {
+        let known = packs.map(\.0), change = log(Float(5))
+        // The best way to end in each language, and what it costs.
+        var ways = known.map { (path: [String](), cost: $0 == current ? 0 : change) }
+        for piece in heard {
+            ways = known.indices.map { index in
+                let from = known.indices.min { ways[$0].cost + ($0 == index ? 0 : change) < ways[$1].cost + ($1 == index ? 0 : change) }!
+                // The small addition keeps a sound that is no language at all from deciding anything.
+                let cost = ways[from].cost + (from == index ? 0 : change) - log((piece[known[index]] ?? 0) + 0.002)
+                return (ways[from].path + [known[index]], cost)
+            }
+        }
+        let stay = known.firstIndex(of: current) ?? 0
+        let best = known.indices.min { ways[$0].cost < ways[$1].cost }!
+        return ways[best].cost < ways[stay].cost ? ways[best].path : ways[stay].path
     }
 
     /// Cuts at pauses into pieces of at least two seconds, so that each has enough speech to hear its language.
     static func pieces(_ samples: [Float]) -> [Range<Int>] {
-        let window = SpeechEngine.sampleRate / 10, shortest = 2 * SpeechEngine.sampleRate
+        let window = SpeechEngine.sampleRate / 10
         let levels = stride(from: 0, to: samples.count - window + 1, by: window).map { vDSP.rootMeanSquare(samples[$0..<$0 + window]) }
-        // A tenth of the voice, because no room is silent.
-        let quiet = max(0.003, (levels.sorted().dropLast(levels.count / 10).last ?? 0) / 10)
-        var pieces: [Range<Int>] = [], start = 0, pause = 0
-        for (index, level) in (levels + [1]).enumerated() {
-            if level < quiet {
-                pause += 1
-                continue
-            }
-            // Three tenths of a second are longer than the gap before a "t" or "k".
-            let cut = (index - pause / 2) * window
-            if pause >= 3, index < levels.count, cut - start >= shortest, samples.count - cut >= shortest {
-                pieces.append(start..<cut)
-                start = cut
-            }
+        let sorted = levels.sorted()
+        // No room is silent, and not every voice is loud: a little more than the noise, at most a tenth of the speech.
+        let quiet = sorted.isEmpty ? 0 : max(0.003, min(sorted[sorted.count / 20] * 2.5, sorted[sorted.count * 9 / 10] / 10))
+
+        // Three tenths of a second are longer than the gap before a "t" or "k".
+        var cuts: [(place: Int, pause: Int)] = [], pause = 0
+        for (index, level) in levels.enumerated() {
+            if level < quiet { pause += 1; continue }
+            if pause >= 3, index > pause { cuts.append(((index - pause / 2) * window, pause)) }
             pause = 0
         }
-        return pieces + [start..<samples.count]
+        // The shortest pauses go first until every piece is long enough: between two languages there is usually a longer one.
+        func ends() -> [Int] { [0] + cuts.map(\.place) + [samples.count] }
+        while let short = zip(ends(), ends().dropFirst()).map({ $1 - $0 }).firstIndex(where: { $0 < 2 * SpeechEngine.sampleRate }), !cuts.isEmpty {
+            let beside = [short - 1, short].filter(cuts.indices.contains)
+            cuts.remove(at: beside.min { cuts[$0].pause < cuts[$1].pause }!)
+        }
+        return zip(ends(), ends().dropFirst()).map { $0..<$1 }
     }
 
     /// The fast cores of one cluster, as the library advises: every step waits for its slowest core.

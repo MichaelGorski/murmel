@@ -28,7 +28,7 @@ func benchMeeting(_ model: SpeechEngine.Model, _ folder: URL, _ seating: Seating
     try WaveFile.pcm(sound).write(to: meeting.recording(.others))
 
     let start = ContinuousClock.now
-    try await MeetingProcessor.transcribe(meeting, owner: "Me", model: model, library: library) { _ in }
+    try await MeetingProcessor.transcribe(meeting, owner: "Me", library: library, speech: { try await SpeechEngine(model) }) { _ in }
     let time = ContinuousClock.now - start
     guard let transcript = meeting.transcript else { return }
     print(transcript.markdown)
